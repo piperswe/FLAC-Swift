@@ -122,6 +122,9 @@ public final class FLACEncoder {
   @_spi(Native) public private(set) var writingFrame: UInt32 = 0
   @_spi(Native) public private(set) var writingSamples: UInt32 = 0
   public private(set) var finalStreamInfo: StreamInfo?
+  private var nativeHeaderSize = 0
+  /// Final byte counter used by the reference command-line compression ratio.
+  package private(set) var progressBytes: UInt64 = 0
   private var frameOffset: UInt64 = 0
   private var nextSeekPoint = 0
   private var seekBlock: Int?
@@ -188,16 +191,22 @@ public final class FLACEncoder {
 
   private func header(final: Bool, stream: OggStreamEncoder?) throws -> [UInt8] {
     let info = finalStreamInfo ?? streamInfo(final: final)
-    guard let stream else { return try encodeHeader(info: info, blocks: blocks) }
+    guard let stream else {
+      let header = try encodeHeader(info: info, blocks: blocks)
+      nativeHeaderSize = header.count
+      return header
+    }
     var output: [UInt8] = []
     let prefix: [UInt8] = [
       127, 70, 76, 65, 67, 1, 0, UInt8(blocks.count >> 8), UInt8(truncatingIfNeeded: blocks.count),
       102, 76, 97, 67,
     ]
     let first = try prefix + MetadataBlock.streamInfo(info).serialized(last: false)
+    nativeHeaderSize = -9  // The first Ogg packet has a nine-byte mapping prefix.
     for packet in try [first]
       + blocks.enumerated().map({ try $0.element.serialized(last: $0.offset == blocks.count - 1) })
     {
+      nativeHeaderSize += packet.count
       guard stream.submit(OggPacket(packet, granulePosition: 0)) else {
         throw FLACError.invalid("Ogg header")
       }
@@ -302,9 +311,13 @@ public final class FLACEncoder {
         guard ogg.submit(OggPacket(bytes, granulePosition: Int64(total), isEnd: end)) else {
           throw FLACError.invalid("Ogg frame")
         }
-        while let page = ogg.nextPage(force: end) { try write(page.bytes) }
+        while let page = ogg.nextPage(force: end) {
+          try write(page.bytes)
+          progressBytes = UInt64(nativeHeaderSize + page.body.count) + frameOffset - UInt64(bytes.count)
+        }
       } else {
         try write(bytes)
+        progressBytes = UInt64(nativeHeaderSize) + frameOffset
       }
     }
     pending.removeFirst(count * size)
@@ -327,6 +340,10 @@ public final class FLACEncoder {
     if let rewrite {
       let replacement = ogg.map { OggStreamEncoder(serialNumber: $0.serialNumber) }
       try rewrite(header(final: true, stream: replacement))
+      if ogg != nil {
+        // libFLAC reports a final write of the 51-byte Ogg STREAMINFO packet body.
+        progressBytes = UInt64(nativeHeaderSize + 51) + frameOffset
+      }
     }
   }
 

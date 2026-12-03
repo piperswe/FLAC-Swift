@@ -9,6 +9,36 @@
     private let raw = ["--force-raw-format", "--endian=big", "--sign=signed"]
     private let mono = ["--sample-rate=44100", "--bps=8", "--channels=1"]
 
+    func testSequentialHeadersAndCompressionFailures() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let pcm = Data(repeating: 0, count: 250)
+      try pcm.write(to: work.file("short.raw"))
+      let flags = raw + mono + ["-s", "--error-on-compression-fail"]
+      let streamed = try work.run(
+        "flac", flags + ["--input-size=250", "-S", "X", "-c", "-"], input: pcm, success: false)
+      let header = try FLACMetadata(Array(streamed))
+      XCTAssertEqual(header.streamInfo.totalSamples, 250)
+      XCTAssertEqual(header.streamInfo.md5, Array(repeating: 0, count: 16))
+      XCTAssertEqual(
+        header.blocks.first, .seekTable([SeekPoint(sample: .max, offset: 0, samples: 0)]))
+      XCTAssertTrue(
+        try String(contentsOf: work.file("stderr"), encoding: .utf8).contains("Compression failed"))
+      let unknown = try work.run("flac", flags + ["-c", "-"], input: pcm)
+      XCTAssertEqual(try FLACMetadata(Array(unknown)).streamInfo.totalSamples, 0)
+      XCTAssertFalse(try FLACMetadata(Array(unknown)).blocks.contains { $0.type == 3 })
+
+      try work.run("flac", flags + ["--totally-silent", "short.raw"], success: false)
+      XCTAssertTrue(try Data(contentsOf: work.file("stderr")).isEmpty)
+      XCTAssertEqual(try work.run("flac", raw + ["-dc", "short.flac"]), pcm)
+      try work.run("flac", flags + ["-f", "--no-error-on-compression-fail", "short.raw"])
+      XCTAssertNotEqual(
+        try FLACMetadata(file: work.file("short.flac")).streamInfo.md5, header.streamInfo.md5)
+      try Data(repeating: 0, count: 16384).write(to: work.file("long.raw"))
+      try work.run("flac", flags + ["-f", "short.raw", "long.raw"], success: false)
+      XCTAssertEqual(try FLACMetadata(file: work.file("long.flac")).streamInfo.totalSamples, 16384)
+    }
+
     func testOverwriteAndOutputPrefix() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

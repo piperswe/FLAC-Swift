@@ -3,14 +3,82 @@ import FLACToolSupport
 import Foundation
 
 extension Command {
+  func encodeOutput(
+    format: PCMFormat, metadata: [MetadataBlock], sampleEstimate: Int, inputEstimate: UInt64,
+    destination: String, feed: (FLACEncoder) throws -> Void
+  ) throws {
+    if destination == "-", makeMD5 {
+      if !quietErrors {
+        FileHandle.standardError.write(
+          Data("flac: WARNING, cannot write back MD5 sum when encoding to stdout\n".utf8))
+      }
+      if warningsAsErrors { throw FLACError.invalid("MD5 warning") }
+    }
+    var written: UInt64 = 0
+    try withOutput(destination) { sink, seekable in
+      let rewrite: (([UInt8]) throws -> Void)? =
+        seekable
+        ? { bytes in
+          try sink.seek(toOffset: 0)
+          try sink.write(contentsOf: Data(bytes))
+        } : nil
+      let encoder = try FLACEncoder(
+        format: format, options: encoderOptions(for: format),
+        container: ogg ? .ogg(serialNumber: serial) : .native, metadata: metadata,
+        estimatedSamples: UInt64(sampleEstimate), write: { try sink.write(contentsOf: Data($0)) },
+        rewriteHeader: rewrite)
+      try feed(encoder)
+      try encoder.finish()
+      written = encoder.progressBytes
+    }
+    if errorOnCompressionFail, sampleEstimate > 0, inputEstimate > 0, written >= inputEstimate {
+      // A compression failure leaves a complete stream available to the caller.
+      throw CommandError.compression(Double(written) / Double(inputEstimate))
+    }
+  }
+
+  func outputSeekPoints(_ specifications: [String], samples: Int, rate: Int, destination: String)
+    throws -> [SeekPoint]
+  {
+    let specs = specifications.isEmpty ? ["10s"] : specifications
+    if destination == "-" {
+      let real = specs.contains {
+        $0 != "X" && (samples > 0 || (!$0.hasSuffix("s") && !$0.hasSuffix("x")))
+      }
+      if real {
+        if !quietErrors {
+          FileHandle.standardError.write(
+            Data("flac: WARNING, cannot write back seekpoints when encoding to stdout\n".utf8))
+        }
+        if warningsAsErrors { throw FLACError.invalid("seekpoint warning") }
+      }
+      return try seekTemplate(specs.filter { $0 == "X" }, samples: samples, sampleRate: rate)
+    }
+    return try seekTemplate(specs, samples: samples, sampleRate: rate)
+  }
+
   func encodeStream(
     input: FileHandle, byteCount: Int?, format: PCMFormat, little: Bool, signed: Bool,
-    destination: String
+    destination: String, containerHeaderSize: Int = 0
   ) throws {
-    try withOutput(destination) { sink, seekable in
-      try encodeRaw(
-        input: input, byteCount: byteCount, format: format, little: little, signed: signed,
-        sink: sink, seekable: seekable)
+    let frameSize = (format.bitsPerSample + 7) / 8 * format.channels
+    let samples = (byteCount ?? 0) / frameSize
+    var metadata: [MetadataBlock] = []
+    if seektable && !ogg {
+      let points = try outputSeekPoints(
+        seekSpecifications, samples: samples, rate: format.sampleRate, destination: destination)
+      if !points.isEmpty { metadata.append(.seekTable(points)) }
+    }
+    metadata.append(.comments(vendor: "", fields: tags))
+    metadata += pictures.map(MetadataBlock.picture)
+    if padding >= 0 { metadata.append(.padding(padding)) }
+    try encodeOutput(
+      format: format, metadata: metadata, sampleEstimate: samples,
+      inputEstimate: UInt64(samples * frameSize) + UInt64(containerHeaderSize),
+      destination: destination
+    ) { encoder in
+      try feedRaw(
+        encoder, input: input, byteCount: byteCount, format: format, little: little, signed: signed)
     }
   }
 
@@ -40,31 +108,11 @@ extension Command {
     }
   }
 
-  private func encodeRaw(
-    input: FileHandle, byteCount: Int?, format: PCMFormat, little: Bool, signed: Bool,
-    sink: FileHandle, seekable: Bool
+  private func feedRaw(
+    _ encoder: FLACEncoder, input: FileHandle, byteCount: Int?, format: PCMFormat, little: Bool,
+    signed: Bool
   ) throws {
     let frameSize = (format.bitsPerSample + 7) / 8 * format.channels
-    var metadata: [MetadataBlock] = []
-    if seektable && !ogg, let byteCount, byteCount >= frameSize {
-      let points = try seekTemplate(
-        seekSpecifications.isEmpty ? ["10s"] : seekSpecifications,
-        samples: byteCount / frameSize, sampleRate: format.sampleRate)
-      metadata.append(.seekTable(points))
-    }
-    metadata.append(.comments(vendor: "", fields: tags))
-    metadata += pictures.map(MetadataBlock.picture)
-    if padding >= 0 { metadata.append(.padding(padding)) }
-    let rewrite: (([UInt8]) throws -> Void)? =
-      seekable
-      ? { bytes in
-        try sink.seek(toOffset: 0)
-        try sink.write(contentsOf: Data(bytes))
-      } : nil
-    let encoder = try FLACEncoder(
-      format: format, options: encoderOptions(for: format),
-      container: ogg ? .ogg(serialNumber: serial) : .native, metadata: metadata,
-      write: { try sink.write(contentsOf: Data($0)) }, rewriteHeader: rewrite)
     var remaining = byteCount
     var carry = Data()
     while remaining != 0 {
@@ -84,6 +132,5 @@ extension Command {
       }
     }
     guard carry.isEmpty else { throw FLACError.invalid("incomplete PCM frame") }
-    try encoder.finish()
   }
 }

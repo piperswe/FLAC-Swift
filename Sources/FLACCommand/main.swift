@@ -2,6 +2,16 @@ import FLAC
 import FLACToolSupport
 import Foundation
 
+enum CommandError: Error, CustomStringConvertible {
+  case compression(Double)
+  var description: String {
+    switch self {
+    case .compression(let ratio):
+      return String(format: "FAILURE: Compression failed (ratio %.3f, should be < 1.0).", ratio)
+    }
+  }
+}
+
 struct Command {
   enum Mode { case encode, decode, test, analyze }
   var mode = Mode.encode
@@ -10,7 +20,7 @@ struct Command {
   let ditherRandom = DitherRandom()
   var gainSpec: GainSpecification?
   var lax = false
-  var warningsAsErrors = false, quietErrors = false
+  var warningsAsErrors = false, quietErrors = false, errorOnCompressionFail = false
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
   var residualText = false, residualPlot = false, makeMD5 = true
@@ -115,7 +125,9 @@ struct Command {
       case "--no-silent": quietErrors = false
       case "--lax": lax = true
       case "--no-lax": lax = false
-      case "--silent", "-s", "--no-error-on-compression-fail", "--no-utf8-convert": break
+      case "--error-on-compression-fail": errorOnCompressionFail = true
+      case "--no-error-on-compression-fail": errorOnCompressionFail = false
+      case "--silent", "-s", "--no-utf8-convert": break
       case "--decode-through-errors", "-F": recover = true
       case "--limit-min-bitrate": limitMinimumBitrate = true
       case "--input-size": inputSize = try number()
@@ -284,6 +296,16 @@ struct Command {
     }
     return gain
   }
+  private func containerHeaderSize(_ magic: String) -> Int {
+    switch magic {
+    case "RIFF": return 44
+    case "riff": return 104
+    case "RF64": return 80
+    case "FORM": return 54
+    default: return 0
+    }
+  }
+
   func run(_ file: String) throws -> String? {
     if mode == .analyze { return try analyze(file) }
     if mode == .encode, file == "-", let channels, let depth, let rate, let little, let signed,
@@ -295,7 +317,7 @@ struct Command {
         destination: stdout ? "-" : output ?? "-")
       return stdout ? "-" : output ?? "-"
     }
-    if mode == .encode, file != "-", !stdout, output != "-", !raw, inputSize == nil,
+    if mode == .encode, file != "-", !raw, inputSize == nil,
       skipText == nil, until == nil, cueFile == nil, !keepForeign
     {
       let url = URL(fileURLWithPath: file)
@@ -310,10 +332,12 @@ struct Command {
         let base =
           outputPrefix.map { $0 + url.deletingPathExtension().lastPathComponent }
           ?? url.deletingPathExtension().path
+        let destination = stdout ? "-" : output ?? base + (ogg ? ".oga" : ".flac")
         try encodeStream(
           input: input, byteCount: region.range.count, format: region.format, little: region.little,
-          signed: region.signed, destination: output ?? base + (ogg ? ".oga" : ".flac"))
-        return output ?? base + (ogg ? ".oga" : ".flac")
+          signed: region.signed, destination: destination,
+          containerHeaderSize: containerHeaderSize(String(decoding: data.prefix(4), as: UTF8.self)))
+        return destination
       }
     }
     if mode == .decode, file != "-", inputSize == nil, !keepForeign, skipText == nil, until == nil,
@@ -495,7 +519,6 @@ struct Command {
           } ?? (file as NSString).deletingPathExtension) + "." + ext)
     let result: [UInt8]
     if mode == .encode {
-      let options = try encoderOptions(for: audio.format)
       var blocks: [MetadataBlock] = []
       let sampleCount = audio.samples.count / audio.format.channels
       let cue: CueSheet?
@@ -515,9 +538,9 @@ struct Command {
             t.indices.filter { $0.number == 1 }.map { String(t.offset + $0.offset) }
           }
         }
-        blocks.append(
-          try .seekTable(
-            seekTemplate(specs, samples: sampleCount, sampleRate: audio.format.sampleRate)))
+        let points = try outputSeekPoints(
+          specs, samples: sampleCount, rate: audio.format.sampleRate, destination: destination)
+        if !points.isEmpty { blocks.append(.seekTable(points)) }
       }
       if let cue { blocks.append(.cueSheet(cue)) }
       blocks.append(.comments(vendor: "", fields: tags))
@@ -559,9 +582,30 @@ struct Command {
           contentsOf: pictures.map(MetadataBlock.picture),
           at: blocks.firstIndex(where: { $0.type == 1 }) ?? blocks.count)
       }
-      result = try FLACEncoder.encode(
-        audio.samples, format: audio.format, options: options,
-        container: ogg ? .ogg(serialNumber: serial) : .native, metadata: blocks)
+      let magic = String(decoding: bytes.prefix(4), as: UTF8.self)
+      let unknownRaw = (raw || suffix == "raw") && file == "-" && inputSize == nil
+      let sampleEstimate = unknownRaw ? 0 : sampleCount
+      let inputEstimate: UInt64
+      if inputFLAC {
+        // FLAC inputs are compared to their compressed size, scaled to the selected samples.
+        if file == "-" || length == 0 {
+          inputEstimate = 0
+        } else {
+          let product = UInt64(bytes.count).multipliedFullWidth(by: UInt64(sampleCount))
+          inputEstimate = UInt64(length).dividingFullWidth(product).quotient
+        }
+      } else {
+        let overhead = raw || suffix == "raw" ? 0 : containerHeaderSize(magic)
+        inputEstimate =
+          UInt64(sampleEstimate)
+          * UInt64(audio.format.channels * ((audio.format.bitsPerSample + 7) / 8))
+          + UInt64(overhead)
+      }
+      try encodeOutput(
+        format: audio.format, metadata: blocks, sampleEstimate: sampleEstimate,
+        inputEstimate: inputEstimate, destination: destination
+      ) { try $0.feed(interleaved: audio.samples) }
+      return destination
     } else if let foreign {
       result = foreign.bytes
     } else if raw {
@@ -583,10 +627,16 @@ struct Command {
 do {
   let command = try Command(Array(CommandLine.arguments.dropFirst()))
   var outputs: [(input: String, output: String)] = []
+  var failed = false
   for file in command.inputs {
-    if let destination = try command.run(file) { outputs.append((file, destination)) }
+    do {
+      if let destination = try command.run(file) { outputs.append((file, destination)) }
+    } catch {
+      failed = true
+      if !command.quietErrors { FileHandle.standardError.write(Data("flac: \(error)\n".utf8)) }
+    }
   }
-  if command.replayGain { try writeGains(outputs.map(\.output)) }
+  if command.replayGain && !failed { try writeGains(outputs.map(\.output)) }
   for pair in outputs where pair.input != "-" {
     let input = URL(fileURLWithPath: pair.input)
     let output = URL(fileURLWithPath: pair.output)
@@ -602,6 +652,7 @@ do {
       try FileManager.default.removeItem(at: input)
     }
   }
+  if failed { exit(1) }
 } catch {
   FileHandle.standardError.write(Data("flac: \(error)\n".utf8))
   exit(1)

@@ -27,7 +27,7 @@ public func seekTemplate(_ specs: [String], samples: Int, sampleRate: Int) throw
       }
       for i in stride(from: 0, to: samples, by: step) { requested.insert(UInt64(i)) }
     } else if let n = UInt64(value) {
-      if n < UInt64(samples) { requested.insert(n) }
+      if samples == 0 || n < UInt64(samples) { requested.insert(n) }
     } else {
       throw FLACError.invalid("seekpoint " + value)
     }
