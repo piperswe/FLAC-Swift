@@ -7,7 +7,7 @@ mkdir -p "$out"
 docker run --rm --platform linux/amd64 -e FLAC__TEST_LEVEL -e FLAC_SWIFT_TEST_LEVEL -v "$root:/source:ro" -v "$ref:/inputs:ro" -v "$out:/work" -v "$root/Tests/Reference:/tests:ro" \
     swift@sha256:e38e277944fab5b019177455679ffc4fdb2b19dd7eecf37698e5b6c5e58a1710 bash -ec '
     apt-get update -qq
-    apt-get install -y --no-install-recommends make g++ python3 pkg-config xz-utils cmake
+    apt-get install -y --no-install-recommends make g++ python3 pkg-config xz-utils cmake oggz-tools vorbis-tools
     bash /tests/linux-reference.sh
     cd /work
     diff -u /tests/linux-x86_64.sha256 SHA256SUMS
