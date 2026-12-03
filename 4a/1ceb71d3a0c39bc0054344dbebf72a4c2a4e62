@@ -1,0 +1,24 @@
+Tests/FLACTests/StreamingTests.swift
+  s_b6d7c82804d32b::t_e5ef1b3d377e58 113-134
+Sources/FLAC/Decoder.swift
+  s_b6d7c82804d32b::t_eecb74d488c06c 136-147
+README.md
+  s_b6d7c82804d32b::t_9abe53369336f8 29
+  s_b6d7c82804d32b::t_c9b851c60d1cb2 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a1ceb71d3a0c39bc0054344dbebf72a4c2a4e62",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
