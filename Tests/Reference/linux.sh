@@ -18,11 +18,11 @@ docker run --rm --platform linux/amd64 -e FLAC__TEST_LEVEL -e FLAC_SWIFT_TEST_LE
     # Swift 6.1 Foundation can report EINTR while copying a resource directory on
     # emulated x86-64. Retry only this build error, starting with a fresh bundle.
     build_tests() {
-        if swift build -c release --package-path "$1" --build-tests > /tmp/test-build.log 2>&1; then return; fi
+        if swift test -c release --package-path "$1" list > /tmp/test-build.log 2>&1; then return; fi
         cat /tmp/test-build.log >&2
         grep -F "NSUserStringVariant=[\"Copy\"]" /tmp/test-build.log | grep -Fq "Interrupted system call" || return 1
         swift package --package-path "$1" clean
-        swift build -c release --package-path "$1" --build-tests
+        swift test -c release --package-path "$1" list
     }
     build_tests Native
     swift test -c release --package-path Native --skip-build
