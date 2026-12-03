@@ -1,0 +1,49 @@
+Tests/Reference/verify.sh
+  s_b6d7c82804d32b::t_bede37bca035ec 35-36
+Tests/Reference/testbench.py
+  s_b6d7c82804d32b::t_25d547c8088ec7 24-25
+  s_b6d7c82804d32b::t_5e9d4644484012 2,6,9-23,26-39,49-52,58-66
+Tests/Reference/PERFORMANCE.md
+  s_b6d7c82804d32b::t_bede37bca035ec 36-41
+Tests/Reference/linux.sh
+  s_b6d7c82804d32b::t_bede37bca035ec 25-26
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_bede37bca035ec 32
+Tests/Reference/corpus-pcm.c
+  s_b6d7c82804d32b::t_7f340cb1ff27c7 1-6,13-16,18,23-34,39-43,45-48,50,52,54-55,57,59-60,62
+  s_b6d7c82804d32b::t_25d547c8088ec7 7-12,17,19-22,35-38,44,49,51,53,56,58,61
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_dd857668e3cd65 9,61,144,149,161-165,191
+Sources/FLAC/Decoder.swift
+  s_b6d7c82804d32b::t_01989f9925dd1d 25,126,128,156-160,162,178
+Sources/FLAC/Encoder.swift
+  s_b6d7c82804d32b::t_4175b002e73795 10-16
+Sources/FLAC/Frame.swift
+  s_b6d7c82804d32b::t_9889a10e906286 19-20,205-234
+Tests/FLACTests/StreamingTests.swift
+  s_162ee54cebb3bd::t_9b39e166d2e3a2 70-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "672cf41df219a3d9d4d16a36a529eca6ed99f26c",
+  "prompts": {},
+  "sessions": {
+    "s_162ee54cebb3bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a58-57b4-7740-a7a8-a9fe7fc8e536",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
