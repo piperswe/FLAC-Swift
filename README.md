@@ -38,6 +38,8 @@ Build the separate package with `swift build --package-path Native -c release`. 
 
 The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites, and build the Swift, C and C++ libraries for all four Apple simulators. CI uses Xcode 16.4 to build at the declared deployment floors. Xcode 27 raises its minimum supported watchOS simulator deployment target to 9.0. During development, `Tests/Reference/verify.sh --pinned-ogg` checks the consumer against the current Git revision. The release command requires a semantic version. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
 
+The manually dispatched [FLAC 1.5.0 verification workflow](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml) runs level two on macOS arm64 and Linux x86-64 with the pinned Ogg dependency. Each job saves its verification logs as an artifact.
+
 ## Licenses
 
 The codec, public headers and C++ wrappers use [Xiph's license](COPYING.Xiph). The command-line tools and grabbag-derived support use the [GPL](COPYING.GPL). ReplayGain analysis and synthesis carry their [LGPL](COPYING.LGPL) notice. The [FDL](COPYING.FDL) covers upstream documentation. The window cosine polynomial uses Arm’s [MIT license](COPYING.Arm). Upstream notices on copied files apply to those files.

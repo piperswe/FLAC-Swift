@@ -2,8 +2,14 @@
 # Full local acceptance run on a macOS host with Xcode, CMake, Docker, and Python 3.
 set -euo pipefail
 dependency_mode=release
-if [[ ${1:-} == --pinned-ogg ]]; then dependency_mode=pinned; shift; fi
-if (( $# )); then echo "usage: verify.sh [--pinned-ogg]" >&2; exit 2; fi
+include_linux=true
+for option in "$@"; do
+    case "$option" in
+        --pinned-ogg) dependency_mode=pinned ;;
+        --macos-only) include_linux=false ;;
+        *) echo "usage: verify.sh [--pinned-ogg] [--macos-only]" >&2; exit 2 ;;
+    esac
+done
 cd "$(dirname "$0")/../.."
 root="$PWD"
 scripts="$root/Tests/Reference"
@@ -28,8 +34,10 @@ check() { run_check "$@" || failed+=("$1"); }
 
 # SwiftPM tests, original shell drivers and the Linux container have separate
 # build/test directories. Keep the benchmark until all three have finished.
-run_check linux "$scripts/linux.sh" &
-linux_pid=$!
+if [[ $include_linux == true ]]; then
+    run_check linux "$scripts/linux.sh" "$dependency_mode" &
+    linux_pid=$!
+fi
 run_check swift-tests swift test -c release &
 swift_pid=$!
 run_check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression &
@@ -52,7 +60,7 @@ check advanced python3 "$scripts/advanced.py" "$ref/cmake/src/flac/flac" "$bin/f
 check simulators "$scripts/apple-simulators.sh"
 wait "$swift_pid" || failed+=(swift-tests)
 wait "$upstream_pid" || failed+=(upstream)
-wait "$linux_pid" || failed+=(linux)
+if [[ $include_linux == true ]]; then wait "$linux_pid" || failed+=(linux); fi
 check benchmark "$scripts/benchmark.sh" "$ref" "$bin/flac"
 check downstream-dependency python3 "$scripts/dependency.py" "$dependency_mode"
 if (( ${#failed[@]} )); then printf 'Failed: %s\n' "${failed[@]}"; exit 1; fi

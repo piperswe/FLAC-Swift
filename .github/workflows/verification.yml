@@ -1,0 +1,43 @@
+name: FLAC 1.5.0 verification
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      FLAC_VERIFY_PLATFORM_FLOORS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: Tests/Reference/verify.sh --macos-only --pinned-ogg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-verification
+          path: .build/verification
+          include-hidden-files: true
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      FLAC__TEST_LEVEL: "2"
+      FLAC_SWIFT_TEST_LEVEL: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - run: Tests/Reference/prepare.sh --inputs-only
+      - run: |
+          set -o pipefail
+          Tests/Reference/linux.sh pinned |& tee .build/linux-verification.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-verification
+          path: |
+            .build/linux-verification.log
+            .build/linux-reference/upstream.log
+          include-hidden-files: true
