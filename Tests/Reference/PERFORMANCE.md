@@ -54,3 +54,18 @@ This run used an Apple M5 Max, macOS 27.3 and Apple Swift 6.4.4 in release mode.
 | Swift | Decode | 1 | 0.4390 | 57.49 | 27.50 |
 
 Four encoder workers increased Swift throughput by 2.30× and libFLAC throughput by 2.91× on this input.
+
+## Release verification with Ogg-Swift 0.1.0
+
+The default level-two verifier repeated the three-run benchmark on the same M5 Max after both desktop test suites finished.
+
+| Implementation | Operation | Threads | Seconds | PCM MiB/s | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| libFLAC 1.5.0 | Encode | 1 | 0.1246 | 202.59 | 4.56 |
+| libFLAC 1.5.0 | Encode | 4 | 0.0450 | 560.58 | 6.83 |
+| libFLAC 1.5.0 | Decode | 1 | 0.1801 | 140.10 | 4.33 |
+| Swift | Encode | 1 | 0.8866 | 28.46 | 39.70 |
+| Swift | Encode | 4 | 0.3756 | 67.18 | 43.12 |
+| Swift | Decode | 1 | 0.4449 | 56.72 | 28.16 |
+
+Four encoder workers increased Swift throughput by 2.36× and libFLAC throughput by 2.77× on this input.
