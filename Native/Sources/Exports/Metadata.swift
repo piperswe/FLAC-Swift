@@ -1,5 +1,5 @@
 import CFLAC
-import FLAC
+@_spi(Native) import FLAC
 import Foundation
 
 public typealias MetadataPointer = UnsafeMutablePointer<FLAC__StreamMetadata>
@@ -96,8 +96,12 @@ func swiftBlock(_ p: UnsafePointer<FLAC__StreamMetadata>) throws -> MetadataBloc
     let p = m.data.picture
     return .picture(
       Picture(
-        type: p.type.rawValue, mimeType: String(cString: p.mime_type),
-        description: String(cString: p.description),
+        type: p.type.rawValue,
+        mimeBytes: Array(UnsafeRawBufferPointer(start: p.mime_type, count: strlen(p.mime_type))),
+        descriptionBytes: Array(
+          UnsafeBufferPointer(
+            start: p.description,
+            count: strlen(UnsafeRawPointer(p.description).assumingMemoryBound(to: CChar.self)))),
         width: p.width, height: p.height, depth: p.depth, colors: p.colors,
         data: Array(UnsafeBufferPointer(start: p.data, count: Int(p.data_length)))))
   default:
@@ -276,8 +280,10 @@ func nativeBlock(_ block: MetadataBlock, last: Bool = false) throws -> MetadataP
       var dest = p.pointee.data.picture
       free(dest.mime_type)
       free(dest.description)
-      dest.mime_type = strdup(pic.mimeType)
-      dest.description = cBytes(Array(pic.description.utf8))
+      dest.mime_type = cBytes(pic.mimeBytes).map {
+        UnsafeMutableRawPointer($0).assumingMemoryBound(to: CChar.self)
+      }
+      dest.description = cBytes(pic.descriptionBytes)
       dest.type = FLAC__StreamMetadata_Picture_Type(rawValue: pic.type)
       dest.width = pic.width
       dest.height = pic.height
@@ -409,7 +415,8 @@ public func getPicture(
   _ height: UInt32,
   _ depth: UInt32, _ colors: UInt32
 ) -> Int32 {
-  guard let path, let header = try? FLACMetadata(file: URL(fileURLWithPath: String(cString: path))) else {
+  guard let path, let header = try? FLACMetadata(file: URL(fileURLWithPath: String(cString: path)))
+  else {
     return 0
   }
   let pictures = header.blocks.compactMap { b -> Picture? in

@@ -33,15 +33,32 @@ public struct SeekPoint: Equatable, Sendable {
 
 public struct Picture: Equatable, Sendable {
   public var type, width, height, depth, colors: UInt32
-  public var mimeType, description: String
+  @_spi(Native) public var mimeBytes: [UInt8]
+  @_spi(Native) public var descriptionBytes: [UInt8]
+  public var mimeType: String {
+    get { String(decoding: mimeBytes, as: UTF8.self) }
+    set { mimeBytes = Array(newValue.utf8) }
+  }
+  public var description: String {
+    get { String(decoding: descriptionBytes, as: UTF8.self) }
+    set { descriptionBytes = Array(newValue.utf8) }
+  }
   public var data: [UInt8]
   public init(
     type: UInt32, mimeType: String, description: String, width: UInt32,
     height: UInt32, depth: UInt32, colors: UInt32, data: [UInt8]
   ) {
+    self.init(
+      type: type, mimeBytes: Array(mimeType.utf8), descriptionBytes: Array(description.utf8),
+      width: width, height: height, depth: depth, colors: colors, data: data)
+  }
+  @_spi(Native) public init(
+    type: UInt32, mimeBytes: [UInt8], descriptionBytes: [UInt8], width: UInt32,
+    height: UInt32, depth: UInt32, colors: UInt32, data: [UInt8]
+  ) {
     self.type = type
-    self.mimeType = mimeType
-    self.description = description
+    self.mimeBytes = mimeBytes
+    self.descriptionBytes = descriptionBytes
     self.width = width
     self.height = height
     self.depth = depth
@@ -123,11 +140,11 @@ public enum MetadataBlock: Equatable, Sendable {
     case 5: self = .cueSheet(try CueSheet(payload: payload))
     case 6:
       let kind = UInt32(try r.read(32))
-      let mime = try text(r.integer(32))
-      let description = try text(r.integer(32))
+      let mime = try r.octets(r.integer(32))
+      let description = try r.octets(r.integer(32))
       self = .picture(
         try Picture(
-          type: kind, mimeType: mime, description: description,
+          type: kind, mimeBytes: mime, descriptionBytes: description,
           width: UInt32(r.read(32)), height: UInt32(r.read(32)), depth: UInt32(r.read(32)),
           colors: UInt32(r.read(32)), data: r.octets(r.integer(32))))
     case 127: throw FLACError.invalid("reserved metadata type")
@@ -137,8 +154,7 @@ public enum MetadataBlock: Equatable, Sendable {
 
   public func payload() throws -> [UInt8] {
     var w = BitWriter()
-    func string(_ text: String, little: Bool) throws {
-      let bytes = Array(text.utf8)
+    func sizedBytes(_ bytes: [UInt8], little: Bool) throws {
       guard let length = UInt32(exactly: bytes.count) else {
         throw FLACError.invalid("string length")
       }
@@ -175,16 +191,16 @@ public enum MetadataBlock: Equatable, Sendable {
         w.put(p.samples, 16)
       }
     case .comments(let vendor, let fields):
-      try string(vendor, little: true)
+      try sizedBytes(Array(vendor.utf8), little: true)
       guard let count = UInt32(exactly: fields.count) else {
         throw FLACError.invalid("comment count")
       }
       w.put(count.byteSwapped, 32)
-      for field in fields { try string(field, little: true) }
+      for field in fields { try sizedBytes(Array(field.utf8), little: true) }
     case .picture(let p):
       w.put(p.type, 32)
-      try string(p.mimeType, little: false)
-      try string(p.description, little: false)
+      try sizedBytes(p.mimeBytes, little: false)
+      try sizedBytes(p.descriptionBytes, little: false)
       for v in [p.width, p.height, p.depth, p.colors] { w.put(v, 32) }
       w.put(p.data.count, 32)
       w.bytes += p.data
