@@ -1,0 +1,24 @@
+Sources/FLACCommand/main.swift
+  s_b6d7c82804d32b::t_9c0d4a3b5cb3ba 21-30,52-53,271-272,421-423
+  s_b6d7c82804d32b::t_57ded5b2710238 424
+Sources/FLACCommand/RawStream.swift
+  s_b6d7c82804d32b::t_9c0d4a3b5cb3ba 20,31
+Tests/FLACTests/FileCommandTests.swift
+  s_b6d7c82804d32b::t_25fac23adf4445 60-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e16b7ff4aa01ac1e7d62375c14601108017fca61",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
