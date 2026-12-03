@@ -127,7 +127,10 @@ public func decoderNativeStream(
   guard seek == nil || (tell != nil && length != nil && eof != nil) else {
     return FLAC__STREAM_DECODER_INIT_STATUS_INVALID_CALLBACKS
   }
-  decoderState(p).tell = tell
+  let state = decoderState(p)
+  guard state.stream == nil else { return FLAC__STREAM_DECODER_INIT_STATUS_ALREADY_INITIALIZED }
+  state.tell = tell
+  state.length = length
   return startDecoder(p, nil, read, seek, write, meta, onError, client)
 }
 
@@ -167,6 +170,9 @@ public func decoderOggStream(
   guard seek == nil || (tell != nil && length != nil && eof != nil) else {
     return FLAC__STREAM_DECODER_INIT_STATUS_INVALID_CALLBACKS
   }
-  decoderState(p).tell = tell
+  let state = decoderState(p)
+  guard state.stream == nil else { return FLAC__STREAM_DECODER_INIT_STATUS_ALREADY_INITIALIZED }
+  state.tell = tell
+  state.length = length
   return startDecoder(p, nil, read, seek, write, meta, onError, client)
 }

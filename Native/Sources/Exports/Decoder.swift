@@ -27,6 +27,7 @@ final class DecoderState {
   var linkLengths: [UInt64] = []
   var indexedLengths: [UInt64] = []
   var tell: FLAC__StreamDecoderTellCallback?
+  var length: FLAC__StreamDecoderLengthCallback?
   var filter: Set<UInt32> = [0]
   var applicationFilter: [UInt32: Bool] = [:]
   var client: UnsafeMutableRawPointer?
@@ -44,10 +45,27 @@ final class DecoderState {
   var format: PCMFormat?, blocksize: UInt32 = 0, assignment = FLAC__CHANNEL_ASSIGNMENT_INDEPENDENT
   var seekMetadata: [(MetadataBlock, Bool)] = []
   var seekTarget: UInt64?
+  var seekOriginLink = 0
+  var bufferedSeekEnd = false
+  fileprivate var linkEndInBitReader: Bool {
+    // The release bitreader requests at most 65,536 bits of native packet data.
+    var available = 8192
+    for event in events {
+      switch event {
+      case .endLink: return true
+      case .frame(let frame):
+        available -= frame.encodedByteCount
+        if available < 0 { return false }
+      default: break
+      }
+    }
+    return false
+  }
   func reset() {
     events.removeAll()
     seekMetadata.removeAll()
     sample = 0
+    total = 0
     checksum = PCMChecksum()
     checksumEnabled = md5
     expectedMD5 = md5 ? Array(repeating: 0, count: 16) : nil
@@ -55,6 +73,7 @@ final class DecoderState {
     readAborted = false
     valid = true
     seekTarget = nil
+    bufferedSeekEnd = false
     linkLengths.removeAll()
     position = 0
     bytesRead = 0
@@ -165,7 +184,16 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
     s.seekMetadata.removeAll()
     if let target = s.seekTarget, target >= samples && s.chained { s.seekTarget = target - samples }
     s.linkLengths.append(samples)
-    s.state = s.chained ? FLAC__STREAM_DECODER_END_OF_LINK : FLAC__STREAM_DECODER_END_OF_STREAM
+    if s.bufferedSeekEnd {
+      s.bufferedSeekEnd = false
+      s.state = FLAC__STREAM_DECODER_END_OF_STREAM
+    } else if s.chained, let next = try nextEvent(p) {
+      s.events.insert(next, at: 0)
+      s.state = FLAC__STREAM_DECODER_END_OF_LINK
+    } else {
+      if s.chained { s.indexedLengths = s.linkLengths }
+      s.state = FLAC__STREAM_DECODER_END_OF_STREAM
+    }
   case .metadata(let block, let last, let prefixSize):
     if case .streamInfo(let info) = block {
       s.sample = 0
@@ -207,17 +235,25 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       }
       start = Int(target - s.sample)
       s.seekTarget = nil
-      for (block, last) in s.seekMetadata { try deliverMetadata(block, last: last, decoder: p) }
+      if s.chained {
+        if s.seekOriginLink != s.linkLengths.count {
+          s.state = FLAC__STREAM_DECODER_READ_METADATA
+          for (block, last) in s.seekMetadata { try deliverMetadata(block, last: last, decoder: p) }
+        }
+        // libFLAC confines a seek read that has already buffered the EOS packet to that link.
+        s.bufferedSeekEnd = s.linkEndInBitReader
+      }
       s.seekMetadata.removeAll()
     }
     s.format = pcm.format
-    s.blocksize = UInt32(pcm.sampleCount - start)
+    s.blocksize = UInt32(pcm.sampleCount)
     s.assignment = FLAC__ChannelAssignment(rawValue: UInt32(max(0, pcm.channelAssignment - 7)))
     s.state = FLAC__STREAM_DECODER_READ_FRAME
     if !skip, let write = s.write {
       if s.expectedMD5 != nil { s.checksum.append(pcm.samples, depth: pcm.format.bitsPerSample) }
       var frame = FLAC__Frame()
-      frame.header.blocksize = s.blocksize
+      let delivered = pcm.sampleCount - start
+      frame.header.blocksize = UInt32(delivered)
       frame.header.channels = UInt32(pcm.format.channels)
       frame.header.bits_per_sample = UInt32(pcm.format.bitsPerSample)
       frame.header.sample_rate = UInt32(pcm.format.sampleRate)
@@ -230,7 +266,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       let planar = pcm.channels.flatMap { $0.dropFirst(start) }
       let result = planar.withUnsafeBufferPointer { data in
         let pointers: [UnsafePointer<Int32>?] = (0..<pcm.format.channels).map {
-          data.baseAddress! + $0 * Int(s.blocksize)
+          data.baseAddress! + $0 * delivered
         }
         return pointers.withUnsafeBufferPointer { write(p, &frame, $0.baseAddress, s.client) }
       }
@@ -251,6 +287,7 @@ private func process(
   guard s.stream != nil else { return 0 }
   do {
     repeat {
+      if s.state == FLAC__STREAM_DECODER_SEEK_ERROR { return 0 }
       if s.state == FLAC__STREAM_DECODER_END_OF_STREAM || s.state == FLAC__STREAM_DECODER_ABORTED { return 1 }
       if s.state == FLAC__STREAM_DECODER_END_OF_LINK {
         if linkOnly || single { return 1 }
@@ -315,15 +352,36 @@ public func decoderReset(_ p: DecoderPointer) -> Int32 {
 @_cdecl("FLAC__stream_decoder_seek_absolute")
 public func decoderSeek(_ p: DecoderPointer, _ target: UInt64) -> Int32 {
   let s = decoderState(p)
-  guard s.stream != nil else { return 0 }
+  switch s.state {
+  case FLAC__STREAM_DECODER_SEARCH_FOR_METADATA, FLAC__STREAM_DECODER_READ_METADATA,
+    FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC, FLAC__STREAM_DECODER_READ_FRAME,
+    FLAC__STREAM_DECODER_END_OF_STREAM: break
+  default: return 0
+  }
+  guard s.file != nil || s.seek != nil else { return 0 }
+  if !s.chained && s.total > 0 && target >= s.total { return 0 }
+  s.checksumEnabled = false
+  s.expectedMD5 = nil
+  if let length = s.length {
+    var size: UInt64 = 0
+    guard length(p, &size, s.client) == FLAC__STREAM_DECODER_LENGTH_STATUS_OK else { return 0 }
+  }
+  if !s.chained && (s.state == FLAC__STREAM_DECODER_SEARCH_FOR_METADATA || s.state == FLAC__STREAM_DECODER_READ_METADATA) {
+    s.seekTarget = target
+    let processed = decoderMetadata(p)
+    s.seekTarget = nil
+    guard processed == 1, s.total == 0 || target < s.total else { return 0 }
+  }
   if let file = s.file {
     guard fseeko(file, 0, SEEK_SET) == 0 else { return 0 }
-  } else {
-    guard let seek = s.seek, seek(p, 0, s.client) == FLAC__STREAM_DECODER_SEEK_STATUS_OK else {
-      return 0
-    }
+  } else if s.seek?(p, 0, s.client) != FLAC__STREAM_DECODER_SEEK_STATUS_OK {
+    s.state = FLAC__STREAM_DECODER_SEEK_ERROR
+    return 0
   }
+  let atEnd = s.state == FLAC__STREAM_DECODER_END_OF_STREAM || s.state == FLAC__STREAM_DECODER_END_OF_LINK
+  let originLink = max(0, s.linkLengths.count - (atEnd ? 1 : 0))
   s.reset()
+  s.seekOriginLink = originLink
   s.checksumEnabled = false
   s.expectedMD5 = nil
   s.seekTarget = target
@@ -331,7 +389,11 @@ public func decoderSeek(_ p: DecoderPointer, _ target: UInt64) -> Int32 {
     if s.state == FLAC__STREAM_DECODER_END_OF_LINK { _ = decoderFinishLink(p) }
     guard s.state != FLAC__STREAM_DECODER_END_OF_STREAM, decoderSingle(p) == 1,
       !s.eof || !s.events.isEmpty || s.seekTarget == nil
-    else { return 0 }
+    else {
+      s.seekTarget = nil
+      s.state = FLAC__STREAM_DECODER_SEEK_ERROR
+      return 0
+    }
   }
   return 1
 }

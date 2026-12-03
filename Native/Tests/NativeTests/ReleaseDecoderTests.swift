@@ -15,6 +15,8 @@ private final class DecoderInput {
   let data: [UInt8]
   var position = 0
   var tellStatus = FLAC__STREAM_DECODER_TELL_STATUS_OK
+  var lengthStatus = FLAC__STREAM_DECODER_LENGTH_STATUS_OK
+  var frameStart: UInt64?
   var blocks: [[UInt8]] = []
   var samples = 0
   var abortReadAt: Int?
@@ -80,6 +82,63 @@ final class ReleaseDecoderTests: XCTestCase {
     }
   }
 
+  func testOutOfRangeSeekStateAndFrameSize() throws {
+    let file = try ReleaseFixtures.file("reference.flac")
+    let original = Array(try Data(contentsOf: file))
+    var header = try FLACMetadata(original)
+    let frames = try FLACDecoder.decode(original)
+    let firstSize = try XCTUnwrap(frames.first).sampleCount
+    let count = UInt64(frames.reduce(0) { $0 + $1.sampleCount })
+    for known in [true, false] {
+      header.streamInfo.totalSamples = known ? count : 0
+      let input = DecoderInput(try header.encoded() + original.dropFirst(header.audioOffset))
+      let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+      defer { FLAC__stream_decoder_delete(decoder) }
+      try start(decoder, file: file, layer: .seekable, input: input, chained: false)
+      input.lengthStatus = FLAC__STREAM_DECODER_LENGTH_STATUS_UNSUPPORTED
+      XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 12), 0)
+      XCTAssertEqual(input.position, 0)
+      input.lengthStatus = FLAC__STREAM_DECODER_LENGTH_STATUS_OK
+      XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 12), 1)
+      XCTAssertEqual(input.samples, firstSize - 12)
+      XCTAssertEqual(FLAC__stream_decoder_get_blocksize(decoder), UInt32(firstSize))
+      XCTAssertEqual(input.frameStart, 12)
+      XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, count), 0)
+      if known {
+        XCTAssertEqual(FLAC__stream_decoder_get_state(decoder), FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC)
+        XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 1)
+        XCTAssertEqual(input.frameStart, UInt64(firstSize))
+      } else {
+        XCTAssertEqual(FLAC__stream_decoder_get_state(decoder), FLAC__STREAM_DECODER_SEEK_ERROR)
+        XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 0)
+        XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), 0)
+        XCTAssertEqual(FLAC__stream_decoder_reset(decoder), 1)
+        XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), 1)
+        XCTAssertEqual(input.frameStart, 0)
+      }
+    }
+  }
+
+  func testOggSeekNotifiesOnlyWhenChangingLinks() throws {
+    let file = try ReleaseFixtures.file("reference-chained.oga")
+    let input = DecoderInput(Array(try Data(contentsOf: file)))
+    let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+    defer { FLAC__stream_decoder_delete(decoder) }
+    try start(decoder, file: file, layer: .filename, input: input, chained: true)
+    XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_metadata(decoder), 1)
+    input.blocks.removeAll()
+    for (target, callbacks) in [(1, 0), (911, 0), (linkSamples, 1), (linkSamples + 1, 1), (1, 2)] {
+      XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, UInt64(target)), 1)
+      XCTAssertEqual(input.blocks.count, callbacks)
+    }
+    for (target, expected) in [(495000, FLAC__STREAM_DECODER_END_OF_LINK), (524287, FLAC__STREAM_DECODER_END_OF_STREAM)] {
+      XCTAssertEqual(FLAC__stream_decoder_reset(decoder), 1)
+      XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, UInt64(target)), 1)
+      XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_link(decoder), 1)
+      XCTAssertEqual(FLAC__stream_decoder_get_state(decoder), expected)
+    }
+  }
+
   private func start(
     _ decoder: Decoder, file: URL, layer: Layer, input: DecoderInput, chained: Bool
   ) throws {
@@ -117,7 +176,7 @@ final class ReleaseDecoderTests: XCTestCase {
     }
     let length: FLAC__StreamDecoderLengthCallback = { _, out, io in
       out?.pointee = UInt64(DecoderInput.get(io).data.count)
-      return FLAC__STREAM_DECODER_LENGTH_STATUS_OK
+      return DecoderInput.get(io).lengthStatus
     }
     let eof: FLAC__StreamDecoderEofCallback = { _, io in
       let input = DecoderInput.get(io)
@@ -126,6 +185,7 @@ final class ReleaseDecoderTests: XCTestCase {
     let write: FLAC__StreamDecoderWriteCallback = { _, frame, planes, io in
       guard let frame, planes?[0] != nil else { return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT }
       let input = DecoderInput.get(io)
+      input.frameStart = frame.pointee.header.number.sample_number
       input.samples += Int(frame.pointee.header.blocksize)
       if input.abortWrite { return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT }
       return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE
