@@ -80,3 +80,5 @@ inline bool trackISRCEquals(const FLAC::Metadata::CueSheet::Track &track, const 
 inline FLAC::Metadata::CueSheet::Track copyRawTrack(const FLAC::Metadata::CueSheet::Track &track) {
     return FLAC::Metadata::CueSheet::Track(track.get_track());
 }
+
+#include "CodecLayers.h"
