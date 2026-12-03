@@ -1,0 +1,19 @@
+Tests/Reference/native-drivers.py
+  s_b6d7c82804d32b::t_19e13960b57051 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9e7599d2e2f5d36392c5e147aac8271348933dad",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
