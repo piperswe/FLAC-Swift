@@ -1,0 +1,43 @@
+Tests/Reference/linux.sh
+  s_b6d7c82804d32b::t_8adde1497e7bf3 7,23
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_8adde1497e7bf3 19-20
+Tests/Reference/replaygain.py
+  s_b6d7c82804d32b::t_8adde1497e7bf3 19,48-62
+  s_b6d7c82804d32b::t_9eaeb3d2050532 3,9-17,38,40-47
+  s_b6d7c82804d32b::t_86dfa20c2823b4 1-2,4-8,18,20-37,39,63-67
+Sources/FLACCommand/DecodeStream.swift
+  s_24e7b9264e42f0::t_3390ea4262b249 13,22-24,28-29,35-38,41-43
+Sources/FLACCommand/GainSynthesis.swift
+  s_24e7b9264e42f0::t_70a84afe91df1e 1-204
+Sources/FLACCommand/main.swift
+  s_24e7b9264e42f0::t_dee8430d35a238 10-12,21-22,109-117,262-279,352,357,362,373-379,386-387,452-463,564-566
+Sources/FLACToolSupport/PCMFiles.swift
+  s_b6d7c82804d32b::t_dd007fa0a2dd1e 8-11,51
+Tests/Reference/verify.sh
+  s_b6d7c82804d32b::t_6da8c922bbd2c7 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd8da39b3d52eae596b5b0395fd5c4e1dc69b81b",
+  "prompts": {},
+  "sessions": {
+    "s_24e7b9264e42f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d6-4252-7c71-befe-36fedc7adcb3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
