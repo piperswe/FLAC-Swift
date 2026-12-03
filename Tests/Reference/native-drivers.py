@@ -33,7 +33,7 @@ if __name__ == "__main__":
     parser.add_argument("native", type=Path)
     parser.add_argument("names", nargs="*", default=["libFLAC", "libFLAC++"])
     parser.add_argument("--bin-dir", type=Path, help="only link the drivers, for use by the original shell scripts")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     failures = []
     for name in args.names:
         with tempfile.TemporaryDirectory() as work:
