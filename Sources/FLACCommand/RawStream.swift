@@ -64,9 +64,33 @@ extension Command {
     return try seekTemplate(specs, samples: samples, sampleRate: rate)
   }
 
+  func encodingTags(mask: UInt32?, channels: Int, fromContainer: Bool) throws -> [String] {
+    guard let mask else { return tags }
+    if fromContainer && mask.nonzeroBitCount > channels {
+      if !quietErrors {
+        message(String(format: "%@: WARNING: WAVEFORMATEXTENSIBLE chunk: channel mask 0x%04X has extra bits for non-existant channels (#channels=%u)\n", inputName, mask, channels))
+      }
+      if warningsAsErrors { throw CommandError.reported }
+    }
+    let key = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK="
+    let field = key + String(format: "0x%04X", mask)
+    var fields: [String] = []
+    var replaced = false
+    for tag in tags {
+      if tag.uppercased().hasPrefix(key) {
+        if !replaced { fields.append(field) }
+        replaced = true
+      } else {
+        fields.append(tag)
+      }
+    }
+    if !replaced { fields.append(field) }
+    return fields
+  }
+
   func encodeStream(
     input: FileHandle, byteCount: Int?, format: PCMFormat, little: Bool, signed: Bool,
-    destination: String, containerHeaderSize: Int = 0
+    destination: String, containerHeaderSize: Int = 0, channelMask: UInt32? = nil
   ) throws {
     let frameSize = (format.bitsPerSample + 7) / 8 * format.channels
     let samples = (byteCount ?? 0) / frameSize
@@ -76,7 +100,7 @@ extension Command {
         seekSpecifications, samples: samples, rate: format.sampleRate, destination: destination)
       if !points.isEmpty { metadata.append(.seekTable(points)) }
     }
-    metadata.append(.comments(vendor: "", fields: tags))
+    metadata.append(.comments(vendor: "", fields: try encodingTags(mask: channelMask, channels: format.channels, fromContainer: true)))
     metadata += pictures.map(MetadataBlock.picture)
     if padding >= 0 { metadata.append(.padding(padding)) }
     try encodeOutput(

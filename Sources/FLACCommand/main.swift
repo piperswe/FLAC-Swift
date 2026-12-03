@@ -456,7 +456,8 @@ struct Command {
         try encodeStream(
           input: input, byteCount: region.range.count, format: region.format, little: region.little,
           signed: region.signed, destination: destination,
-          containerHeaderSize: containerHeaderSize(String(decoding: data.prefix(4), as: UTF8.self)))
+          containerHeaderSize: containerHeaderSize(String(decoding: data.prefix(4), as: UTF8.self)),
+          channelMask: region.channelMask)
         return destination
       }
     }
@@ -614,7 +615,7 @@ struct Command {
         samples.replaceSubrange(
           start..<(start + segment.count), with: synthesis.apply(Array(audio.samples[segment])))
       }
-      audio = PCMAudio(format: audio.format, samples: samples, storageAligned: audio.storageAligned)
+      audio = PCMAudio(format: audio.format, samples: samples, storageAligned: audio.storageAligned, channelMask: audio.channelMask)
     }
     let foreign: (kind: String, bytes: [UInt8])?
     if keepForeign && mode == .decode {
@@ -668,7 +669,10 @@ struct Command {
         if !points.isEmpty { blocks.append(.seekTable(points)) }
       }
       if let cue { blocks.append(.cueSheet(cue)) }
-      blocks.append(.comments(vendor: "", fields: tags))
+      let encodingFields = try encodingTags(
+        mask: inputFLAC ? channelMask(in: sourceBlocks) : audio.channelMask,
+        channels: audio.format.channels, fromContainer: !inputFLAC)
+      blocks.append(.comments(vendor: "", fields: encodingFields))
       if keepForeign {
         guard
           !raw && !inputFLAC
@@ -693,7 +697,11 @@ struct Command {
           }
         }
         if !tags.isEmpty || !retained.contains(where: { $0.type == 4 }) {
-          retained.insert(.comments(vendor: "", fields: tags), at: 0)
+          if !tags.isEmpty, sourceBlocks.contains(where: { $0.type == 4 }) {
+            if !quietErrors { message("\(inputName): WARNING, replacing tags from input FLAC file with those given on the command-line\n") }
+            if warningsAsErrors { throw CommandError.reported }
+          }
+          retained.insert(.comments(vendor: "", fields: encodingFields), at: 0)
         }
         if let cue { retained.insert(.cueSheet(cue), at: 0) }
         if let seek = blocks.first(where: { $0.type == 3 }),

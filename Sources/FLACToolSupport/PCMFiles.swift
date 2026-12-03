@@ -5,9 +5,11 @@ import Foundation
 public struct PCMAudio {
   public let format: PCMFormat
   public let samples: [Int32]
+  public let channelMask: UInt32?
   /// ReplayGain can fill the low bits of a PCM container with dither.
   public let storageAligned: Bool
-  public init(format: PCMFormat, samples: [Int32], storageAligned: Bool = false) {
+  public init(format: PCMFormat, samples: [Int32], storageAligned: Bool = false, channelMask: UInt32? = nil) {
+    self.channelMask = channelMask
     self.storageAligned = storageAligned
     self.format = format
     self.samples = samples
@@ -91,13 +93,15 @@ private let pcmGUID: [UInt8] = [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 
 public struct PCMFileRegion {
   public let format: PCMFormat
   public let little, signed: Bool
+  public let channelMask: UInt32?
   public let range: Range<Int>
 }
 
 public func readPCMFile(_ bytes: [UInt8], ignoreChunkSizes: Bool = false) throws -> PCMAudio {
   let region = try pcmRegion(bytes, ignoreChunkSizes: ignoreChunkSizes)
-  return try readRaw(
+  let pcm = try readRaw(
     Array(bytes[region.range]), format: region.format, little: region.little, signed: region.signed)
+  return PCMAudio(format: region.format, samples: pcm.samples, channelMask: region.channelMask)
 }
 
 public func pcmRegion<B: RandomAccessCollection>(_ bytes: B, ignoreChunkSizes: Bool = false) throws -> PCMFileRegion
@@ -117,6 +121,7 @@ where B.Element == UInt8, B.Index == Int {
   var p = w64 ? 40 : 12
   var format: PCMFormat?
   var little = !aiff
+  var channelMask: UInt32?
   var dataSize: UInt64?
   while p < bytes.count {
     let name = id(p)
@@ -148,6 +153,8 @@ where B.Element == UInt8, B.Index == Int {
           throw FLACError.unsupported("WAVE subtype")
         }
         bits = Int(try field(18, 2))
+        let mask = UInt32(try field(20, 4))
+        channelMask = mask == 0 ? nil : mask
       } else if tag != 1 {
         throw FLACError.unsupported("WAVE encoding")
       }
@@ -174,7 +181,7 @@ where B.Element == UInt8, B.Index == Int {
       let start = name == "SSND" ? try Int(field(0, 4)) + 8 : 0
       guard start <= n else { throw FLACError.truncated }
       return PCMFileRegion(
-        format: format, little: little, signed: aiff || format.bitsPerSample > 8,
+        format: format, little: little, signed: aiff || format.bitsPerSample > 8, channelMask: channelMask,
         range: (p + start)..<(p + n))
     default: break
     }
@@ -264,7 +271,7 @@ public func writePCMFile(
   let aiff = ["aif", "aiff", "aifc", "sowt"].contains(kind)
   var result = try pcmFileHeader(
     format: audio.format, kind: kind, samples: UInt64(audio.samples.count / audio.format.channels),
-    channelMap: channelMap, waveExtensible: waveExtensible, channelMask: channelMask)
+    channelMap: channelMap, waveExtensible: waveExtensible, channelMask: channelMask ?? audio.channelMask)
   let data = writeRaw(audio, little: !aiff || kind == "sowt", signed: aiff || audio.format.bitsPerSample > 8)
   result += data
   let alignment = kind == "w64" ? 8 : 2

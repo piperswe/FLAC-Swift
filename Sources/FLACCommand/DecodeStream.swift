@@ -4,7 +4,7 @@ import Foundation
 
 extension Command {
   func channelMask(in blocks: [MetadataBlock]) -> UInt32? {
-    guard channelMap || gainSpec != nil else { return nil }
+    guard mode == .encode || channelMap || gainSpec != nil else { return nil }
     let key = "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0X"
     for case .comments(_, let fields) in blocks {
       if let field = fields.first(where: { $0.uppercased().hasPrefix(key) }) {

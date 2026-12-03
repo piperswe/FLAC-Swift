@@ -6,6 +6,21 @@
   import XCTest
 
   final class ContainerCommandTests: XCTestCase {
+    func testNonstandardSpeakerMaskSurvivesTranscoding() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let format = try PCMFormat(sampleRate: 48000, channels: 1, bitsPerSample: 16)
+      let audio = PCMAudio(format: format, samples: [-10, 20, -30], channelMask: 8)
+      let wave = Data(try writePCMFile(audio, kind: "wav"))
+      try wave.write(to: work.file("speaker.wav"))
+      try work.run("flac", ["-sf", "-o", "speaker.flac", "speaker.wav"])
+      try work.run("flac", ["-sf", "-T", "TITLE=test", "-o", "retagged.flac", "speaker.flac"])
+      XCTAssertEqual(
+        try work.run("metaflac", ["--show-tag=WAVEFORMATEXTENSIBLE_CHANNEL_MASK", "retagged.flac"]),
+        Data("WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x0008\n".utf8))
+      XCTAssertEqual(try work.run("flac", ["-dcs", "retagged.flac"]), wave)
+    }
+
     func testReleasePCMRoundTrips() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

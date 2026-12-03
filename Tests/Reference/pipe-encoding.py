@@ -83,12 +83,45 @@ def check_decode_pipes(programs, root):
     print(f"Matched {count} sequential decoding cases across seven PCM outputs.")
 
 
+def check_channel_layouts(programs, root):
+    # Construct the input with the upstream tool so both encoders read the same PCM container.
+    count = 0
+    for mask in ["0x0008", "0x80000000", "0xF003"]:
+        filename = root / "layout.flac"
+        raw = ["--force-raw-format", "--channels=1", "--bps=16", "--sample-rate=44100",
+               "--endian=little", "--sign=signed"]
+        subprocess.run([programs[0], "-sf", *raw, "-T", "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=" + mask,
+                        "-o", filename, "-"], input=bytes(range(128)), check=True)
+        for container in [[], ["--force-wave64-format"], ["--force-rf64-format"]]:
+            wav = root / "layout.wav"
+            subprocess.run([programs[0], "-dsf", *container, "-o", wav, filename], check=True)
+            for source, opts in [
+                (wav.name, []), ("-", ["--skip=3"]), (wav.name, ["-w"]),
+                (wav.name, ["-T", "before=a", "-T", "waveformatextensible_channel_mask=0x0001",
+                            "-T", "after=b", "-T", "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0xffff"]),
+                (filename.name, ["-T", "TITLE=test"]), (filename.name, ["-w", "-T", "TITLE=test"]),
+            ]:
+                results = []
+                for tool in programs:
+                    out = root / "new.flac"
+                    out.unlink(missing_ok=True)
+                    run = subprocess.run([tool, "-sf", *opts, "-o", out.name, source], cwd=root,
+                                         input=wav.read_bytes() if source == "-" else None, capture_output=True)
+                    results.append((run.returncode, run.stderr, out.read_bytes() if out.exists() else None))
+                if results[0] != results[1]:
+                    raise ValueError(f"Speaker mask {mask}, {container}, {source}, {opts}: "
+                                     f"{[(r[0], r[1], len(r[2] or b'')) for r in results]}")
+                count += 1
+    print(f"Matched {count} WAVE speaker-mask encoding and transcoding cases.")
+
+
 def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         check_diagnostics(programs, root)
         check_decode_pipes(programs, root)
+        check_channel_layouts(programs, root)
         count = 0
         for pcm in [bytes(250), bytes(16384), random.Random(1453).randbytes(18944)]:
             (root / "input.raw").write_bytes(pcm)
