@@ -12,10 +12,32 @@ struct decode_status {
     int trace;
 };
 
+static int write_decoder_status(const FLAC__StreamDecoder *decoder)
+{
+    FLAC__uint64 offset = 0;
+    const uint32_t status[] = {
+        FLAC__stream_decoder_get_state(decoder), FLAC__stream_decoder_get_channels(decoder),
+        FLAC__stream_decoder_get_channel_assignment(decoder), FLAC__stream_decoder_get_bits_per_sample(decoder),
+        FLAC__stream_decoder_get_sample_rate(decoder), FLAC__stream_decoder_get_blocksize(decoder),
+        FLAC__stream_decoder_get_decode_position(decoder, &offset)
+    };
+    const FLAC__uint64 samples = FLAC__stream_decoder_get_total_samples(decoder);
+    return fwrite(status, sizeof(status), 1, stdout) == 1 && fwrite(&offset, sizeof(offset), 1, stdout) == 1
+        && fwrite(&samples, sizeof(samples), 1, stdout) == 1;
+}
+
+static void metadata_callback(const FLAC__StreamDecoder *decoder, const FLAC__StreamMetadata *block, void *context)
+{
+    const uint32_t header[] = { UINT32_MAX - 3, block->type, block->length, block->is_last };
+    if (fwrite(header, sizeof(header), 1, stdout) != 1 || !write_decoder_status(decoder))
+        ((struct decode_status *)context)->failed = 1;
+}
+
 static FLAC__StreamDecoderWriteStatus write_frame(const FLAC__StreamDecoder *decoder,
     const FLAC__Frame *frame, const FLAC__int32 *const channels[], void *context)
 {
-    (void)decoder;
+    if (!write_decoder_status(decoder))
+        return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
     ((struct decode_status *)context)->saw_frame = 1;
     const uint32_t format[] = { frame->header.blocksize, frame->header.sample_rate,
         frame->header.channels, frame->header.bits_per_sample, frame->header.channel_assignment, frame->header.number_type };
@@ -57,7 +79,8 @@ int main(int argc, char **argv)
     struct decode_status result = { 0, argc == 3 && strcmp(argv[2], "--allow-leading-junk") == 0,
         0, argc == 3 && strcmp(argv[2], "--trace-recovery") == 0 };
     FLAC__stream_decoder_set_md5_checking(decoder, true);
-    if (FLAC__stream_decoder_init_file(decoder, argv[1], write_frame, NULL, error_callback, &result)
+    FLAC__stream_decoder_set_metadata_respond_all(decoder);
+    if (FLAC__stream_decoder_init_file(decoder, argv[1], write_frame, metadata_callback, error_callback, &result)
         != FLAC__STREAM_DECODER_INIT_STATUS_OK)
         result.failed = 1;
     else {

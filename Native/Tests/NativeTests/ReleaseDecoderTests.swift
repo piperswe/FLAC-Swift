@@ -14,6 +14,7 @@ import XCTest
 private final class DecoderInput {
   let data: [UInt8]
   var position = 0
+  var tellStatus = FLAC__STREAM_DECODER_TELL_STATUS_OK
   var blocks: [[UInt8]] = []
   var samples = 0
   var errors: [FLAC__StreamDecoderErrorStatus] = []
@@ -28,6 +29,25 @@ final class ReleaseDecoderTests: XCTestCase {
   private enum Layer: CaseIterable { case stream, seekable, file, filename }
   private let linkSamples = 512 * 1024
   private let fixtures = ["reference.flac", "reference.oga", "reference-chained.oga"]
+
+  func testPositionUsesClientOffsetAndReportsTellErrors() throws {
+    let url = try ReleaseFixtures.file("reference.flac")
+    let bytes = Array(try Data(contentsOf: url))
+    let header = try FLACMetadata(bytes)
+    let input = DecoderInput(Array(repeating: 0, count: 17) + bytes)
+    input.position = 17
+    let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+    defer { FLAC__stream_decoder_delete(decoder) }
+    try start(decoder, file: url, layer: .seekable, input: input, chained: false)
+    XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_metadata(decoder), 1)
+    var offset: UInt64 = 0
+    XCTAssertEqual(FLAC__stream_decoder_get_decode_position(decoder, &offset), 1)
+    XCTAssertEqual(offset, UInt64(header.audioOffset + 17))
+    for status in [FLAC__STREAM_DECODER_TELL_STATUS_ERROR, FLAC__STREAM_DECODER_TELL_STATUS_UNSUPPORTED] {
+      input.tellStatus = status
+      XCTAssertEqual(FLAC__stream_decoder_get_decode_position(decoder, &offset), 0)
+    }
+  }
 
   private func start(
     _ decoder: Decoder, file: URL, layer: Layer, input: DecoderInput, chained: Bool
@@ -57,7 +77,7 @@ final class ReleaseDecoderTests: XCTestCase {
     }
     let tell: FLAC__StreamDecoderTellCallback = { _, out, io in
       out?.pointee = UInt64(DecoderInput.get(io).position)
-      return FLAC__STREAM_DECODER_TELL_STATUS_OK
+      return DecoderInput.get(io).tellStatus
     }
     let length: FLAC__StreamDecoderLengthCallback = { _, out, io in
       out?.pointee = UInt64(DecoderInput.get(io).data.count)

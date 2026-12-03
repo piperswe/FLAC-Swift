@@ -21,6 +21,7 @@ final class DecoderState {
   var chained = false, ogg = false
   var serial: UInt32?
   var position: UInt64 = 0
+  var bytesRead: UInt64 = 0
   var linkLengths: [UInt64] = []
   var indexedLengths: [UInt64] = []
   var tell: FLAC__StreamDecoderTellCallback?
@@ -52,6 +53,7 @@ final class DecoderState {
     seekTarget = nil
     linkLengths.removeAll()
     position = 0
+    bytesRead = 0
     stream = FLACDecoder(
       verifyMD5: false, verifyStreamInfo: false, inspectSubframes: true, recoverErrors: true,
       serialNumber: chained ? nil : serial,
@@ -118,7 +120,10 @@ private func nextEvent(_ p: DecoderPointer) throws -> DecodeEvent? {
       throw FLACError.invalid("missing reader")
     }
     guard (0...bytes.count).contains(n) else { throw FLACError.invalid("read length") }
-    if n > 0 { try codec.feed(Array(bytes.prefix(n))) }
+    if n > 0 {
+      s.bytesRead += UInt64(n)
+      try codec.feed(Array(bytes.prefix(n)))
+    }
     if s.eof {
       try codec.finish()
     }
@@ -160,22 +165,32 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       s.expectedMD5 = s.checksumEnabled && info.md5.contains(where: { $0 != 0 }) ? info.md5 : nil
       s.position = UInt64(prefixSize) + 4
       s.total = info.totalSamples
-      s.format = info.format
     }
     s.position += UInt64(try block.payload().count + 4)
-    s.state = last ? FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC : FLAC__STREAM_DECODER_READ_METADATA
+    s.state = FLAC__STREAM_DECODER_READ_METADATA
     if s.seekTarget == nil {
       try deliverMetadata(block, last: last, decoder: p)
     } else if s.chained {
       s.seekMetadata.append((block, last))
     }
+    if last { s.state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC }
   case .frame(let pcm):
     if s.state == FLAC__STREAM_DECODER_SEARCH_FOR_METADATA {
       // The first event can be a frame when the stream has no STREAMINFO signature.
       s.expectedMD5 = nil
       s.sample = pcm.firstSampleNumber
     }
-    if let offset = pcm.encodedByteOffset { s.position = offset + UInt64(pcm.encodedByteCount) }
+    if let offset = pcm.encodedByteOffset {
+      s.position = offset + UInt64(pcm.encodedByteCount)
+    } else if !s.ogg {
+      // The next good frame has already been read when libFLAC delivers gap-filling silence.
+      for case .frame(let next) in s.events {
+        if let offset = next.encodedByteOffset {
+          s.position = offset + UInt64(next.encodedByteCount)
+          break
+        }
+      }
+    }
     var start = 0
     if let target = s.seekTarget {
       if target >= s.sample + UInt64(pcm.sampleCount) {
@@ -190,7 +205,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
     s.format = pcm.format
     s.blocksize = UInt32(pcm.sampleCount - start)
     s.assignment = FLAC__ChannelAssignment(rawValue: UInt32(max(0, pcm.channelAssignment - 7)))
-    s.state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC
+    s.state = FLAC__STREAM_DECODER_READ_FRAME
     if !skip, let write = s.write {
       if s.expectedMD5 != nil { s.checksum.append(pcm.samples, depth: pcm.format.bitsPerSample) }
       var frame = FLAC__Frame()
@@ -216,6 +231,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       }
     }
     s.sample += UInt64(pcm.sampleCount)
+    s.state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC
   }
 }
 
@@ -392,8 +408,18 @@ public func decoderFlush(_ p: DecoderPointer) -> Int32 {
 @_cdecl("FLAC__stream_decoder_get_decode_position")
 public func decoderPosition(_ p: ConstDecoder, _ value: UnsafeMutablePointer<UInt64>?) -> Int32 {
   let s = decoderState(p)
-  guard s.stream != nil, !s.ogg, let value, s.file != nil || s.tell != nil else { return 0 }
-  value.pointee = s.position
+  guard s.stream != nil, !s.ogg, let value, s.bytesRead >= s.position else { return 0 }
+  var current: UInt64 = 0
+  if let file = s.file {
+    let offset = ftello(file)
+    guard offset >= 0 else { return 0 }
+    current = UInt64(offset)
+  } else {
+    guard let tell = s.tell, tell(p, &current, s.client) == FLAC__STREAM_DECODER_TELL_STATUS_OK else { return 0 }
+  }
+  let buffered = s.bytesRead - s.position
+  guard current >= buffered else { return 0 }
+  value.pointee = current - buffered
   return 1
 }
 @_cdecl("FLAC__stream_decoder_set_ogg_serial_number")
