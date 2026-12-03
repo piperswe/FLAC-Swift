@@ -1,0 +1,19 @@
+Tests/FLACTests/RangeCommandTests.swift
+  s_162ee54cebb3bd::t_d3c418d4a8f408 96-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9ee0c0c07826831bb5094356babcf90f2609b7f9",
+  "prompts": {},
+  "sessions": {
+    "s_162ee54cebb3bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a58-57b4-7740-a7a8-a9fe7fc8e536",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
