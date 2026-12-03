@@ -96,8 +96,10 @@ struct CommandDecoder {
       inspectSubframes: inspect, recoverErrors: command.recover,
       serialNumber: command.decodeSerial, followLinks: command.followLinks,
       onLinkEnd: { _ in
-        try report()
-        endedLinks += 1
+        if command.followLinks {
+          try report()
+          endedLinks += 1
+        }
       },
       onMetadata: {
         samples = 0
@@ -122,8 +124,9 @@ struct CommandDecoder {
   }
 
   func feed(_ bytes: [UInt8]) throws { try decoder.feed(bytes) }
-  func finish() throws {
+  func finish(beforeReport: () throws -> Void = {}) throws {
     try decoder.finish()
+    try beforeReport()
     try finishNative()
   }
 }

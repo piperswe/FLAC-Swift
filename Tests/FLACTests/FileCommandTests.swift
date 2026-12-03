@@ -75,6 +75,11 @@
       try unknown.write(to: work.file("unknown.flac"))
       let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
       let audio = try readRaw(Array(pcm), format: format, little: false, signed: true)
+      let piped = try work.run("flac", ["-dcs", "-"], input: unknown)
+      XCTAssertEqual(piped[4..<8], Data(repeating: 0, count: 4))
+      XCTAssertEqual(piped[40..<44], Data(repeating: 0, count: 4))
+      XCTAssertEqual(piped.dropFirst(44), Data(pcm.map { $0 ^ 0x80 }))
+      XCTAssertTrue(try work.run("flac", ["-dcsw", "-"], input: unknown, success: false).isEmpty)
       for kind in ["wav", "aiff"] {
         try work.run("flac", ["-d", "-o", "out." + kind, "unknown.flac"])
         XCTAssertEqual(

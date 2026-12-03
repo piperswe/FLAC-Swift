@@ -44,11 +44,51 @@ def check_diagnostics(programs, directory):
     print(f"Matched stdout, stderr and exit status for {len(cases)} diagnostic cases.")
 
 
+
+def check_decode_pipes(programs, root):
+    formats = [[], ["--force-wave64-format"], ["--force-rf64-format"], ["--force-aiff-format"],
+               ["--force-aiff-c-none-format"], ["--force-aiff-c-sowt-format"],
+               ["--force-raw-format", "--endian=big", "--sign=signed"]]
+    pcm = bytes(range(131))
+    count = 0
+    for ogg in [[], ["--ogg", "--serial-number=91"]]:
+        for known in [True, False]:
+            options = ["--channels=1", "--bps=8", "--sample-rate=8000", "--force-raw-format",
+                       "--endian=little", "--sign=signed", "-T", "WAVEFORMATEXTENSIBLE_CHANNEL_MASK=0x0008"]
+            if known:
+                options.append("--input-size=131")
+            encoded = subprocess.run([programs[0], "-cs", *options, *ogg, "-"], input=pcm,
+                                     capture_output=True, check=True).stdout
+            for fmt in formats:
+                for dest in [[], ["-o", "out.pcm"]]:
+                    for strict in [[], ["-w"]]:
+                        results = []
+                        for program in programs:
+                            output = root / "out.pcm"
+                            output.unlink(missing_ok=True)
+                            args = [program, "-dsf", *(["--ogg"] if ogg else []), *fmt, *dest, *strict, "-"]
+                            run = subprocess.run(args, cwd=root, input=encoded, capture_output=True)
+                            # The original reopens the deleted output to patch its header after
+                            # -w fails. The Swift tool discards its temporary file in one step.
+                            stderr = run.stderr
+                            if program == programs[0] and run.returncode and dest and strict and not known:
+                                stderr = re.sub(rb"^ERROR, couldn't open file out\.pcm while fixing up "
+                                                rb"[^\n]+: No such file or directory\n$", b"", stderr, flags=re.M)
+                            results.append((run.returncode, run.stdout, stderr,
+                                            output.read_bytes() if output.exists() else None))
+                        if results[0] != results[1]:
+                            raise ValueError(f"Decode difference for {ogg}, known={known}, {args[1:]}: "
+                                             f"{[(r[0], len(r[1]), r[2], len(r[3] or b'')) for r in results]}")
+                        count += 1
+    print(f"Matched {count} sequential decoding cases across seven PCM outputs.")
+
+
 def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         check_diagnostics(programs, root)
+        check_decode_pipes(programs, root)
         count = 0
         for pcm in [bytes(250), bytes(16384), random.Random(1453).randbytes(18944)]:
             (root / "input.raw").write_bytes(pcm)

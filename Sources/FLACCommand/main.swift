@@ -460,24 +460,21 @@ struct Command {
         return destination
       }
     }
-    if mode == .decode, file != "-", inputSize == nil, !keepForeign, skipText == nil, until == nil,
+    if mode == .decode, inputSize == nil, !keepForeign, skipText == nil, until == nil,
       cueRange == nil
     {
+      let ext = output.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
+      let container = kind ?? (["aiff", "aif", "aifc", "w64", "rf64"].contains(ext) ? ext : "wav")
+      let suffix = raw ? "raw" : (container == "sowt" ? "aifc" : container)
       let base = (file as NSString).deletingPathExtension
       let stem = outputPrefix.map { $0 + (base as NSString).lastPathComponent } ?? base
-      let destination = stdout ? "-" : output ?? stem + (raw ? ".raw" : ".wav")
-      let ext = (destination as NSString).pathExtension.lowercased()
-      if raw
-        || (destination != "-" && kind == nil
-          && !["aiff", "aif", "aifc", "w64", "rf64"].contains(ext))
-      {
-        try decodeStream(file: file, destination: destination)
-        return destination
-      }
+      let destination = stdout ? "-" : output ?? (file == "-" ? "-" : stem + "." + suffix)
+      try decodeStream(file: file, destination: destination, kind: container)
+      return destination
     }
-    if mode == .test && file != "-" && !recover {
-      let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
-      defer { try? input.close() }
+    if mode == .test && inputSize == nil {
+      let input = file == "-" ? FileHandle.standardInput : try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+      defer { if file != "-" { try? input.close() } }
       let decoder = CommandDecoder(self) { _ in }
       while let bytes = try input.read(upToCount: 65536), !bytes.isEmpty {
         try decoder.feed(Array(bytes))
@@ -755,7 +752,8 @@ struct Command {
       result = writeRaw(audio, little: little, signed: signed)
     } else {
       result = try writePCMFile(
-        audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible)
+        audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible,
+        channelMask: channelMask(in: sourceBlocks))
     }
     try writeBytes(result, to: destination, force: force)
     return destination

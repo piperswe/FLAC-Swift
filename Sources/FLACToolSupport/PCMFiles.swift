@@ -184,33 +184,31 @@ where B.Element == UInt8, B.Index == Int {
   throw FLACError.invalid("missing PCM payload")
 }
 
-public func writePCMFile(_ audio: PCMAudio, kind: String, channelMap: Bool = true, waveExtensible: Bool? = nil) throws -> [UInt8]
-{
-  let f = audio.format
-  let bytesPerSample = (f.bitsPerSample + 7) / 8
+/// PCM file header for sequential output. A nil sample count uses the release tool's unknown sizes.
+public func pcmFileHeader(
+  format f: PCMFormat, kind: String, samples count: UInt64?, channelMap: Bool = true,
+  waveExtensible: Bool? = nil, channelMask: UInt32? = nil
+) throws -> [UInt8] {
   let aiff = ["aif", "aiff", "aifc", "sowt"].contains(kind)
   let w64 = kind == "w64"
   let rf64 = kind == "rf64"
   guard ["wav", "wave", "aif", "aiff", "aifc", "sowt", "w64", "rf64"].contains(kind) else {
     throw FLACError.unsupported("output container")
   }
-  let data = writeRaw(audio, little: !aiff || kind == "sowt", signed: aiff || f.bitsPerSample > 8)
-  func chunk(_ name: String, _ data: [UInt8]) -> [UInt8] {
-    var result = Array(name.utf8)
-    if w64 { result += wave64Tail }
-    result += packed(
-      rf64 && name == "data" ? Int(UInt32.max) : data.count + (w64 ? 24 : 0), w64 ? 8 : 4,
-      little: !aiff)
-    result += data
-    let align = w64 ? 8 : 2
-    result += Array(repeating: 0, count: (align - data.count % align) % align)
-    return result
+  let samples = count ?? 0
+  let bytesPerSample = (f.bitsPerSample + 7) / 8
+  let (size, overflow) = samples.multipliedReportingOverflow(by: UInt64(f.channels * bytesPerSample))
+  guard !overflow, size <= UInt64.max - 256 else { throw FLACError.invalid("PCM size") }
+  let alignment: UInt64 = w64 ? 8 : 2
+  let aligned = (size + alignment - 1) / alignment * alignment
+  func containerSize(_ overhead: Int) throws -> UInt64 {
+    let total = aligned + UInt64(overhead)
+    guard w64 || rf64 || total < 0xfffffff4 else { throw FLACError.invalid("PCM container size limit") }
+    return count == nil ? 0 : total
   }
-  var body: [UInt8] = []
   if aiff {
-    let count = audio.samples.count / f.channels
     var comm =
-      packed(f.channels, 2, little: false) + packed(count, 4, little: false)
+      packed(f.channels, 2, little: false) + packed(samples, 4, little: false)
       + packed(f.bitsPerSample, 2, little: false)
     let exponent = Int.bitWidth - 1 - f.sampleRate.leadingZeroBitCount
     comm += packed(exponent + 16383, 2, little: false)
@@ -218,12 +216,15 @@ public func writePCMFile(_ audio: PCMAudio, kind: String, channelMap: Bool = tru
     if kind == "aifc" || kind == "sowt" {
       comm += Array((kind == "sowt" ? "sowt" : "NONE").utf8) + [0, 0]
     }
-    body += chunk("COMM", comm)
-    body += chunk("SSND", Array(repeating: 0, count: 8) + data)
-    return Array("FORM".utf8) + packed(body.count + 4, 4, little: false)
-      + Array((kind == "aifc" || kind == "sowt" ? "AIFC" : "AIFF").utf8) + body
+    var header = Array("FORM".utf8) + packed(try containerSize(28 + comm.count), 4, little: false)
+    header += Array((kind == "aifc" || kind == "sowt" ? "AIFC" : "AIFF").utf8)
+    header += Array("COMM".utf8) + packed(comm.count, 4, little: false) + comm
+    header += Array("SSND".utf8) + packed(size + 8, 4, little: false) + Array(repeating: 0, count: 8)
+    return header
   }
-  let ext = waveExtensible ?? (f.channels > 2 || f.bitsPerSample > 16 || f.bitsPerSample % 8 != 0)
+  let masks: [UInt32] = [0, 4, 3, 7, 0x33, 0x607, 0x60f, 0x70f, 0x63f]
+  let mask = channelMask ?? (channelMap ? masks[f.channels] : 0)
+  let ext = waveExtensible ?? (f.channels > 2 || ![8, 16].contains(f.bitsPerSample) || ![0, 3, 4].contains(mask))
   var fmt = packed(ext ? 65534 : 1, 2, little: true) + packed(f.channels, 2, little: true)
   fmt +=
     packed(f.sampleRate, 4, little: true)
@@ -232,26 +233,43 @@ public func writePCMFile(_ audio: PCMAudio, kind: String, channelMap: Bool = tru
     packed(bytesPerSample * f.channels, 2, little: true)
     + packed(bytesPerSample * 8, 2, little: true)
   if ext {
-    let masks = [0, 4, 3, 7, 0x33, 0x607, 0x60f, 0x70f, 0x63f]
     fmt +=
       packed(22, 2, little: true) + packed(f.bitsPerSample, 2, little: true)
-      + packed(channelMap ? masks[f.channels] : 0, 4, little: true) + pcmGUID
+      + packed(mask, 4, little: true) + pcmGUID
   }
-  body += chunk("fmt ", fmt)
-  body += chunk("data", data)
   if w64 {
-    return Array("riff".utf8) + wave64RiffTail + packed(body.count + 40, 8, little: true)
-      + Array("wave".utf8) + wave64Tail + body
+    var header = Array("riff".utf8) + wave64RiffTail + packed(try containerSize(88 + fmt.count), 8, little: true)
+    header += Array("wave".utf8) + wave64Tail + Array("fmt ".utf8) + wave64Tail
+    header += packed(24 + fmt.count, 8, little: true) + fmt
+    header += Array("data".utf8) + wave64Tail + packed(24 + size, 8, little: true)
+    return header
   }
+  let riffSize = try containerSize(20 + fmt.count + (rf64 ? 36 : 0))
+  var header = Array((rf64 ? "RF64" : "RIFF").utf8)
+  header += packed(rf64 ? UInt64(UInt32.max) : riffSize, 4, little: true) + Array("WAVE".utf8)
   if rf64 {
-    let sizes =
-      packed(body.count + 40, 8, little: true) + packed(data.count, 8, little: true)
-      + packed(audio.samples.count / f.channels, 8, little: true)
-    body = chunk("ds64", sizes + [0, 0, 0, 0]) + body
+    header += Array("ds64".utf8) + packed(28, 4, little: true)
+    header += packed(riffSize, 8, little: true) + packed(size, 8, little: true)
+    header += packed(samples, 8, little: true) + [0, 0, 0, 0]
   }
-  guard rf64 || body.count + 4 <= UInt32.max else { throw FLACError.invalid("RIFF size limit") }
-  return Array((rf64 ? "RF64" : "RIFF").utf8)
-    + packed(rf64 ? Int(UInt32.max) : body.count + 4, 4, little: true) + Array("WAVE".utf8) + body
+  header += Array("fmt ".utf8) + packed(fmt.count, 4, little: true) + fmt
+  header += Array("data".utf8) + packed(rf64 ? UInt64(UInt32.max) : size, 4, little: true)
+  return header
+}
+
+public func writePCMFile(
+  _ audio: PCMAudio, kind: String, channelMap: Bool = true, waveExtensible: Bool? = nil,
+  channelMask: UInt32? = nil
+) throws -> [UInt8] {
+  let aiff = ["aif", "aiff", "aifc", "sowt"].contains(kind)
+  var result = try pcmFileHeader(
+    format: audio.format, kind: kind, samples: UInt64(audio.samples.count / audio.format.channels),
+    channelMap: channelMap, waveExtensible: waveExtensible, channelMask: channelMask)
+  let data = writeRaw(audio, little: !aiff || kind == "sowt", signed: aiff || audio.format.bitsPerSample > 8)
+  result += data
+  let alignment = kind == "w64" ? 8 : 2
+  result += Array(repeating: 0, count: (alignment - data.count % alignment) % alignment)
+  return result
 }
 
 /// Store IFF chunks in the application blocks used by the reference flac tool.
