@@ -11,19 +11,30 @@ ref="$root/.build/reference"
 bash "$scripts/prepare.sh"
 export FLAC__TEST_LEVEL=${FLAC__TEST_LEVEL:-2}
 export FLAC_SWIFT_TEST_LEVEL="$FLAC__TEST_LEVEL"
-swift test -c release
-swift test --package-path Native -c release
+swift build -c release
+swift build --package-path Native -c release
 bin=$(swift build -c release --show-bin-path)
 native=$(swift build --package-path Native -c release --show-bin-path)
 export FLAC_NATIVE_BIN="$native" FLAC_TEST_LOG_DIR="$root/.build/verification"
 mkdir -p "$FLAC_TEST_LOG_DIR"
 failed=()
-check() {
+run_check() {
     local name=$1
     shift
     echo "Running $name"
-    if "$@" >"$FLAC_TEST_LOG_DIR/$name.log" 2>&1; then echo "PASS $name"; else failed+=("$name"); echo "FAIL $name"; fi
+    if "$@" >"$FLAC_TEST_LOG_DIR/$name.log" 2>&1; then echo "PASS $name"; else echo "FAIL $name"; return 1; fi
 }
+check() { run_check "$@" || failed+=("$1"); }
+
+# SwiftPM tests, original shell drivers and the Linux container have separate
+# build/test directories. Keep the benchmark until all three have finished.
+run_check linux "$scripts/linux.sh" &
+linux_pid=$!
+run_check swift-tests swift test -c release &
+swift_pid=$!
+run_check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression &
+upstream_pid=$!
+check native-tests swift test --package-path Native -c release
 if ! python3 "$scripts/cases.py" "$ref/flac-1.5.0" --level "$FLAC__TEST_LEVEL" --require-complete >"$FLAC_TEST_LOG_DIR/cases.tsv"; then
     failed+=("case-translations")
 fi
@@ -38,9 +49,10 @@ check playback-gain python3 "$scripts/replaygain.py" "$ref/cmake/src/flac/flac" 
 check pipe-encoding python3 "$scripts/pipe-encoding.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check analysis python3 "$scripts/analysis.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check advanced python3 "$scripts/advanced.py" "$ref/cmake/src/flac/flac" "$bin/flac"
-check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression
 check simulators "$scripts/apple-simulators.sh"
-check linux "$scripts/linux.sh"
+wait "$swift_pid" || failed+=(swift-tests)
+wait "$upstream_pid" || failed+=(upstream)
+wait "$linux_pid" || failed+=(linux)
 check benchmark "$scripts/benchmark.sh" "$ref" "$bin/flac"
 check downstream-dependency python3 "$scripts/dependency.py" "$dependency_mode"
 if (( ${#failed[@]} )); then printf 'Failed: %s\n' "${failed[@]}"; exit 1; fi
