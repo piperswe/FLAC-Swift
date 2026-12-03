@@ -1,0 +1,27 @@
+Native/Package.swift
+  s_b6d7c82804d32b::t_f52eccc5fa4828 23
+Native/Tests/WrapperInspection/include/WrapperInspection.h
+  s_b6d7c82804d32b::t_2ef6e9bb2762c5 30-82
+Native/Tests/WrapperTests/MetadataTests.swift
+  s_b6d7c82804d32b::t_7bd4ead57ed766 12-18,36-40,85-97,126-151,154-156
+Native/Tests/WrapperTests/OwnershipTests.swift
+  s_b6d7c82804d32b::t_6443ab22803b75 1-133
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_09c3ae20e429a2 45,48,62-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "687dbdebeaa539fb30357082c194252eb691a5b1",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
