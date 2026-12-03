@@ -1,0 +1,19 @@
+Native/Tests/NativeTests/MetadataFileTests.swift
+  s_b6d7c82804d32b::t_f55bab05143131 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ad2a5726619e4ce0fcbf23674b6ccfd21e6dc41",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
