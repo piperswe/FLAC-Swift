@@ -1,0 +1,30 @@
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_b7cf729f94901b 21-24
+Tests/Reference/verify.sh
+  s_b6d7c82804d32b::t_b7cf729f94901b 24-26
+Tests/Reference/cases.py
+  s_b6d7c82804d32b::t_cf12a79aa629c6 1-4,6-7,9-38,58-80,84-104,106-118,120-123,125-126,129-136,139-144
+  s_b6d7c82804d32b::t_b7cf729f94901b 5,8,39-57,81-83,105,119,124,127-128,137-138
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_b7cf729f94901b 20
+  s_b6d7c82804d32b::t_cf12a79aa629c6 1-19,21-50
+  s_b6d7c82804d32b::t_0a857798660757 51-52
+README.md
+  s_b6d7c82804d32b::t_b7cf729f94901b 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "338640913e366eb2518279a36dc0968f44bff36d",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
