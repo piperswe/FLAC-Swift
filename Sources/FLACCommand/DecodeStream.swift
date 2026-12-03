@@ -10,6 +10,7 @@ extension Command {
     let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
     defer { try? input.close() }
     try withOutput(destination) { sink, _ in
+      var synthesis: GainSynthesis?
       var format: PCMFormat?
       var header: [UInt8] = []
       var size: UInt64 = 0
@@ -18,19 +19,28 @@ extension Command {
           guard format == next else { throw FLACError.unsupported("changing PCM output format") }
           return
         }
+        if raw && !next.bitsPerSample.isMultiple(of: 8) {
+          throw FLACError.invalid("raw output requires byte-aligned samples")
+        }
         format = next
         if !raw {
           header = try writePCMFile(
-            PCMAudio(format: next, samples: []), kind: "wav", channelMap: channelMap, waveExtensible: waveExtensible)
+            PCMAudio(format: next, samples: []), kind: "wav", channelMap: channelMap,
+            waveExtensible: waveExtensible)
           try sink.write(contentsOf: Data(header))
         }
       }
       let decoder = FLACDecoder(
         recoverErrors: recover, serialNumber: decodeSerial, followLinks: followLinks,
-        onMetadata: { try start($0.streamInfo.format) }
+        onMetadata: {
+          synthesis = try synthesizer($0)
+          try start($0.streamInfo.format)
+        }
       ) { frame in
         try start(frame.format)
-        let pcm = PCMAudio(format: frame.format, samples: frame.samples)
+        let pcm = PCMAudio(
+          format: frame.format, samples: outputSamples(frame, synthesis: synthesis),
+          storageAligned: gainSpec != nil)
         let bytes = writeRaw(
           pcm, little: raw ? little == true : true,
           signed: raw ? signed == true : frame.format.bitsPerSample > 8)

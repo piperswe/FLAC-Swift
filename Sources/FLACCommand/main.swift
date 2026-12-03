@@ -7,6 +7,9 @@ struct Command {
   var mode = Mode.encode
   var replayGain = false, deleteInput = false, preserveTime = true, cueSeekpoints = true
   var pictures: [Picture] = []
+  let ditherRandom = DitherRandom()
+  var gainSpec: GainSpecification?
+  var warningsAsErrors = false, quietErrors = false
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
   var residualText = false, residualPlot = false, makeMD5 = true
@@ -15,7 +18,8 @@ struct Command {
   var channels: Int?, depth: Int?, rate: Int?, little: Bool?, signed: Bool?
   var level = 5, blockSize: Int?, threads = 1, lpc: Int?, partitions: Int?, precision: Int?
   var exhaustive = false, midSide: Bool?, loose = false
-  var serial: UInt32 = .random(in: 0...UInt32(Int32.max)), padding = 8192, skipText: String?, until: String?, output: String?,
+  var serial: UInt32 = .random(in: 0...UInt32(Int32.max)), padding = 8192, skipText: String?,
+    until: String?, output: String?,
     kind: String?
   var tags: [String] = [], inputs: [String] = []
   var seektable = true, channelMap = true, keepForeign = false, precisionSearch = false
@@ -102,7 +106,15 @@ struct Command {
       case "--test", "-t": mode = .test
       case "--force", "-f": force = true
       case "--stdout", "-c": stdout = true
-      case "--silent", "-s", "--totally-silent", "--no-error-on-compression-fail", "--lax": break
+      case "--apply-replaygain-which-is-not-lossless":
+        gainSpec = try GainSpecification(pair.count > 1 ? String(pair[1]) : nil)
+      case "--warnings-as-errors", "-w": warningsAsErrors = true
+      case "--no-warnings-as-errors": warningsAsErrors = false
+      case "--totally-silent": quietErrors = true
+      case "--no-silent": quietErrors = false
+      case "--silent", "-s", "--no-error-on-compression-fail", "--no-utf8-convert", "--lax",
+        "--no-lax":
+        break
       case "--decode-through-errors", "-F": recover = true
       case "--limit-min-bitrate": limitMinimumBitrate = true
       case "--input-size": inputSize = try number()
@@ -247,6 +259,24 @@ struct Command {
     return options
   }
 
+  func outputSamples(_ frame: PCMFrame, synthesis: GainSynthesis?) -> [Int32] {
+    if let synthesis { return synthesis.apply(frame.samples) }
+    let shift = (8 - frame.format.bitsPerSample % 8) % 8
+    if mode == .decode && gainSpec != nil && shift != 0 { return frame.samples.map { $0 << shift } }
+    return frame.samples
+  }
+  func synthesizer(_ header: FLACMetadata) throws -> GainSynthesis? {
+    guard let gainSpec, header.blocks.contains(where: { $0.type == 4 }) else { return nil }
+    let gain = GainSynthesis(spec: gainSpec, metadata: header, random: ditherRandom)
+    if gain == nil {
+      if warningsAsErrors { throw FLACError.invalid("ReplayGain tags or bit depth") }
+      if !quietErrors {
+        FileHandle.standardError.write(
+          Data("flac: WARNING: unable to apply ReplayGain to this stream\n".utf8))
+      }
+    }
+    return gain
+  }
   func run(_ file: String) throws -> String? {
     if mode == .analyze { return try analyze(file) }
     if mode == .encode, file == "-", let channels, let depth, let rate, let little, let signed,
@@ -319,14 +349,17 @@ struct Command {
     }
     let suffix = (file as NSString).pathExtension.lowercased()
     let inputFLAC = bytes.starts(with: Array("fLaC".utf8)) || bytes.starts(with: Array("OggS".utf8))
+    var gainFrames: [(Range<Int>, GainSynthesis)] = []
     var audio: PCMAudio
     var sourceBlocks: [MetadataBlock] = []
     if mode != .encode || inputFLAC {
       var initial: PCMFormat?
+      var synthesis: GainSynthesis?
       var samples: [Int32] = []
       let decoder = FLACDecoder(
         recoverErrors: recover, serialNumber: decodeSerial, followLinks: followLinks,
         onMetadata: { header in
+          if mode == .decode { synthesis = try synthesizer(header) }
           if initial == nil {
             initial = header.streamInfo.format
             sourceBlocks = header.blocks
@@ -337,14 +370,21 @@ struct Command {
           guard initial == frame.format else {
             throw FLACError.unsupported("changing PCM output format")
           }
-          samples += frame.samples
+          if let synthesis, skipText != nil || until != nil || cueRange != nil {
+            // The dither sequence starts at the first selected sample, in channel order per frame.
+            gainFrames.append((samples.count..<(samples.count + frame.samples.count), synthesis))
+            samples += frame.samples
+          } else {
+            samples += outputSamples(frame, synthesis: synthesis)
+          }
         }
       }
       try decoder.feed(bytes)
       try decoder.finish()
       if mode == .test { return nil }
       guard let initial else { throw FLACError.invalid("missing format") }
-      audio = PCMAudio(format: initial, samples: samples)
+      audio = PCMAudio(
+        format: initial, samples: samples, storageAligned: gainSpec != nil && mode == .decode)
     } else if raw || suffix == "raw" {
       guard let channels, let depth, let rate, let little, let signed else {
         throw FLACError.invalid("raw PCM requires channels, bps, sample-rate, endian and sign")
@@ -409,9 +449,18 @@ struct Command {
       if range.count == 2 { end = try offset(range[1], lower: false) }
     }
     guard skip <= end, end <= length else { throw FLACError.invalid("sample range") }
-    if skip != 0 || end != length {
-      let c = audio.format.channels
-      audio = PCMAudio(format: audio.format, samples: Array(audio.samples[(skip * c)..<(end * c)]))
+    if skip != 0 || end != length || !gainFrames.isEmpty {
+      let channels = audio.format.channels
+      let selected = (skip * channels)..<(end * channels)
+      var samples = Array(audio.samples[selected])
+      for (frame, synthesis) in gainFrames {
+        let segment = frame.clamped(to: selected)
+        guard !segment.isEmpty else { continue }
+        let start = segment.lowerBound - selected.lowerBound
+        samples.replaceSubrange(
+          start..<(start + segment.count), with: synthesis.apply(Array(audio.samples[segment])))
+      }
+      audio = PCMAudio(format: audio.format, samples: samples, storageAligned: audio.storageAligned)
     }
     let foreign: (kind: String, bytes: [UInt8])?
     if keepForeign && mode == .decode {
@@ -511,6 +560,9 @@ struct Command {
     } else if raw {
       guard let little, let signed else {
         throw FLACError.invalid("raw output requires endian and sign")
+      }
+      guard audio.format.bitsPerSample.isMultiple(of: 8) else {
+        throw FLACError.invalid("raw output requires byte-aligned samples")
       }
       result = writeRaw(audio, little: little, signed: signed)
     } else {

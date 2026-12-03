@@ -5,7 +5,10 @@ import Foundation
 public struct PCMAudio {
   public let format: PCMFormat
   public let samples: [Int32]
-  public init(format: PCMFormat, samples: [Int32]) {
+  /// ReplayGain can fill the low bits of a PCM container with dither.
+  public let storageAligned: Bool
+  public init(format: PCMFormat, samples: [Int32], storageAligned: Bool = false) {
+    self.storageAligned = storageAligned
     self.format = format
     self.samples = samples
   }
@@ -45,7 +48,7 @@ public func writeRaw(_ audio: PCMAudio, little: Bool, signed: Bool) -> [UInt8] {
   var bytes: [UInt8] = []
   bytes.reserveCapacity(width * audio.samples.count)
   for sample in audio.samples {
-    var raw = UInt32(bitPattern: sample) << (width * 8 - depth)
+    var raw = UInt32(bitPattern: sample) << (audio.storageAligned ? 0 : width * 8 - depth)
     if !signed { raw ^= 1 << (width * 8 - 1) }
     for i in 0..<width {
       bytes.append(UInt8(truncatingIfNeeded: raw >> (8 * (little ? i : width - 1 - i))))

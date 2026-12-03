@@ -27,6 +27,7 @@ if [[ $(uname -s) == Darwin ]]; then suffix=dylib; fi
 check exports python3 "$scripts/symbols.py" Native/Sources/CFLAC/include/FLAC "$native/libFLACC.$suffix"
 check native-clients "$scripts/native-clients.sh" "$ref/flac-1.5.0" "$native"
 check ietf python3 "$scripts/testbench.py" "$bin/flac" .build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2
+check playback-gain python3 "$scripts/replaygain.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check analysis python3 "$scripts/analysis.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check advanced python3 "$scripts/advanced.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression

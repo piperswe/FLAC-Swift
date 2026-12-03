@@ -16,6 +16,8 @@ The first column below follows the release's [test inventory](https://github.com
 | generated streams | `GeneratedStreamTests` transcribes short streams 01–04, all seven full-scale deflection patterns at four depths, wasted bits, sine 00–04 and 10–19, block sizes 16–33, LPC order/disable/window variations, frame headers, corruption/recovery and noise matrices. Noise uses a fixed seed. Set `FLAC_SWIFT_TEST_LEVEL` to 0, 1 or 2 to exercise the release-sized inputs and level-dependent configurations. | Original `test_streams.sh` with the release's own generator. |
 | compression | `GeneratedStreamTests.testNoisySineCompression` ports the release generator and adjacent-size allowance for presets 0–8. Extended tests use the original 300-second signal. `CodecTests` additionally requires exact bytes at every preset. | Original `test_compression.sh`. |
 
+The playback-gain comparisons cover track and album gain, preamp, both limiters, noise shaping, selected ranges and multi-file dithering at 8, 16 and 24 bits in both containers. The scalar Linux check also compares 12- and 20-bit IETF files written to WAVE. An optimized arm64 C compiler can contract the filter operations and produce different dither samples.
+
 ## Interoperability
 
 The bundled nine native bitstreams come from the scalar Linux encoder. Another 36 cases cover 8-bit mono, 16-bit stereo, 24-bit four-channel and 32-bit stereo PCM at all presets and pass both cross-decodes and byte comparison. Nine advanced settings cover predictor search, precision, stereo modes, multiple windows, Rice partitions and Ogg with a fixed serial. Each compares one and four workers and checks the PCM in both directions. See [interoperability inputs](interoperability.py) and [advanced settings](advanced.py).
