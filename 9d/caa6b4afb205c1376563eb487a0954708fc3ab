@@ -1,0 +1,21 @@
+Sources/FLACCommand/main.swift
+  s_b6d7c82804d32b::t_ee6ffaee16632a 38,129-131,179-182,310-313,385-395,397-405,407-408,412-425,427-429,493-495,611-613,662-671
+Tests/FLACTests/FlacCommandTests.swift
+  s_b6d7c82804d32b::t_ee6ffaee16632a 108-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9dcaa6b4afb205c1376563eb487a0954708fc3ab",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
