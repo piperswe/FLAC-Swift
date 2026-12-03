@@ -15,10 +15,10 @@ public struct PCMFormat: Equatable, Sendable {
 }
 
 public struct StreamInfo: Equatable, Sendable {
-  public let format: PCMFormat
-  public let minimumBlockSize, maximumBlockSize, minimumFrameSize, maximumFrameSize: Int
+  public var format: PCMFormat
+  public var minimumBlockSize, maximumBlockSize, minimumFrameSize, maximumFrameSize: Int
   public var totalSamples: UInt64
-  public let md5: [UInt8]
+  public var md5: [UInt8]
 }
 
 public struct SeekPoint: Equatable, Sendable {
@@ -148,6 +148,11 @@ public enum MetadataBlock: Equatable, Sendable {
     switch self {
     case .streamInfo(let s):
       guard s.totalSamples < 1 << 36 else { throw FLACError.invalid("total samples") }
+      guard (16...65535).contains(s.minimumBlockSize),
+        (s.minimumBlockSize...65535).contains(s.maximumBlockSize),
+        (0...0xffffff).contains(s.minimumFrameSize), (0...0xffffff).contains(s.maximumFrameSize),
+        s.md5.count == 16
+      else { throw FLACError.invalid("STREAMINFO sizes") }
       w.put(s.minimumBlockSize, 16)
       w.put(s.maximumBlockSize, 16)
       w.put(s.minimumFrameSize, 24)

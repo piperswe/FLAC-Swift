@@ -4,6 +4,50 @@
   import FLAC
 
   final class MetadataCommandTests: XCTestCase {
+    func testFileArgumentsAndStreamInfoEdits() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let input = "input.flac"
+      let url = work.file(input)
+      let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
+      let original = try FLACEncoder.encode([1, 2, -3, 4], format: format)
+      try Data(original).write(to: url)
+      try Data("one\ntwo\n".utf8).write(to: work.file("lyrics"))
+      try work.run("metaflac", ["--set-tag-from-file", "LYRICS=lyrics", input])
+      XCTAssertEqual(
+        try work.run("metaflac", ["--show-tag=LYRICS", input]), Data("LYRICS=one\ntwo\n\n".utf8))
+      try Data([65, 0, 66]).write(to: work.file("lyrics"))
+      try work.run("metaflac", ["--set-tag-from-file=TEST=lyrics", input], success: false)
+      try work.run("metaflac", ["--set-tag=履歴=bad", input], success: false)
+      let block = MetadataBlock.application(id: 0x4142_4344, data: [1, 2, 3])
+      try Data(block.serialized(last: true)).write(to: work.file("block"))
+      try work.run("metaflac", ["--append", "--from-file=block", input])
+      XCTAssertTrue(try FLACMetadata(file: url).blocks.contains(block))
+      let digest = "0123456789abcdef0123456789abcdef"
+      let fields = [
+        ("min-blocksize", "512"), ("max-blocksize", "4096"), ("min-framesize", "6"),
+        ("max-framesize", "1024"), ("total-samples", "768"), ("sample-rate", "8000"),
+        ("channels", "2"), ("bps", "8"), ("md5sum", digest),
+      ]
+      try work.run("metaflac", fields.map { "--set-" + $0.0 + "=" + $0.1 } + [input])
+      XCTAssertEqual(
+        String(
+          decoding: try work.run("metaflac", fields.map { "--show-" + $0.0 } + [input]),
+          as: UTF8.self),
+        fields.map { $0.1 + "\n" }.joined())
+      let updated = Array(try Data(contentsOf: url))
+      XCTAssertEqual(
+        original[try FLACMetadata(original).audioOffset...],
+        updated[try FLACMetadata(updated).audioOffset...])
+      for flag in [
+        "--set-min-blocksize=-1", "--set-max-framesize=16777216", "--set-md5sum=xyz",
+        "--set-bps=33",
+      ] {
+        try work.run("metaflac", [flag, input], success: false)
+        XCTAssertEqual(Array(try Data(contentsOf: url)), updated)
+      }
+    }
+
     func testReleaseCases00Through67() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

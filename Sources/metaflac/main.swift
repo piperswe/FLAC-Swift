@@ -117,14 +117,51 @@ private func describe(_ block: MetadataBlock, index: Int, last: Bool) throws -> 
 
 private struct Command {
   var preserveStats = false, binary = false, headerless = false, dumpApplications = false
+  var appendSource: String?, cueSeekpoints = true
   var operations: [(String, String?)] = []
   var files: [String] = [], output: String?, prefix: Bool?, usePadding = true
   var types: Set<String>?, excluded: Set<String>?, numbers: Set<Int>?
+  static let optionsWithValue: Set<String> = [
+    "--output-name",
+    "--set-md5sum",
+    "--set-min-blocksize",
+    "--set-max-blocksize",
+    "--set-min-framesize",
+    "--set-max-framesize",
+    "--set-sample-rate",
+    "--set-channels",
+    "--set-bps",
+    "--set-total-samples",
+    "--show-tag",
+    "--remove-all-tags-except",
+    "--remove-tag",
+    "--remove-first-tag",
+    "--set-tag",
+    "--set-tag-from-file",
+    "--import-tags-from",
+    "--export-tags-to",
+    "--import-cuesheet-from",
+    "--export-cuesheet-to",
+    "--import-picture-from",
+    "--export-picture-to",
+    "--add-seekpoint",
+    "--add-padding",
+    "--block-number",
+    "--block-type",
+    "--except-block-type",
+    "--data-format",
+    "--application-data-format",
+    "--from-file",
+  ]
   init(_ args: [String]) throws {
     var i = 0
     while i < args.count {
       let arg = args[i]
       i += 1
+      if arg == "--" {
+        files += args[i...]
+        break
+      }
       if arg == "-o" {
         guard i < args.count else { throw FLACError.invalid(arg) }
         output = args[i]
@@ -137,15 +174,22 @@ private struct Command {
       }
       let tokens = arg.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
       let name = String(tokens[0])
-      let value = tokens.count == 2 ? String(tokens[1]) : nil
+      var value = tokens.count == 2 ? String(tokens[1]) : nil
+      if Self.optionsWithValue.contains(name) {
+        if value == nil {
+          guard i < args.count else { throw FLACError.invalid(name) }
+          value = args[i]
+          i += 1
+        }
+      } else if value != nil {
+        throw FLACError.invalid(name)
+      }
       switch name {
       case "--version":
         print("metaflac 1.5.0")
         exit(0)
       case "--help":
-        print(
-          "Usage: metaflac [--list | --show-... | --set-tag=NAME=VALUE | --remove-tag=NAME] FILE ..."
-        )
+        print(commandHelp)
         exit(0)
       case "--with-filename": prefix = true
       case "--no-filename": prefix = false
@@ -160,6 +204,8 @@ private struct Command {
       case "--application-data-format":
         guard let value, ["hexdump", "text"].contains(value) else { throw FLACError.invalid(name) }
         dumpApplications = value == "hexdump"
+      case "--from-file": appendSource = value
+      case "--no-cued-seekpoints": cueSeekpoints = false
       case "--dont-use-padding": usePadding = false
       case "--output-name": output = value
       case "--block-type", "--except-block-type":
@@ -176,15 +222,27 @@ private struct Command {
       default: operations.append((name, value))
       }
     }
-    if operations.isEmpty { operations = [("--list", nil)] }
+    let major: Set<String> = [
+      "--list", "--append", "--remove", "--remove-all", "--merge-padding", "--sort-padding",
+    ]
+    guard !operations.contains(where: { major.contains($0.0) }) || operations.count == 1,
+      types == nil || excluded == nil
+    else { throw FLACError.invalid("conflicting operations") }
+    if files.count > 1
+      && operations.contains(where: {
+        ["--import-cuesheet-from", "--export-cuesheet-to", "--export-picture-to"].contains($0.0)
+          || ($0.0 == "--import-tags-from" && $0.1 == "-")
+      })
+    {
+      throw FLACError.invalid("operation requires one input file")
+    }
     guard !files.isEmpty, output == nil || files.count == 1 else {
       throw FLACError.invalid("file arguments")
     }
   }
   func run(_ file: String, trackGain: ReplayGain?, albumGain: ReplayGain) throws {
     let url = URL(fileURLWithPath: file)
-    let bytes = try readBytes(file)
-    var metadata = try FLACMetadata(bytes)
+    var metadata = try FLACMetadata(file: url)
     let original = metadata.blocks
     let originalInfo = metadata.streamInfo
     func show(_ text: String) {
@@ -250,6 +308,30 @@ private struct Command {
       case "--set-total-samples":
         guard let value, let n = UInt64(value), n < 1 << 36 else { throw FLACError.invalid(op) }
         metadata.streamInfo.totalSamples = n
+      case "--set-md5sum":
+        guard let value, value.utf8.count == 32, value.allSatisfy({ $0.isASCII && $0.isHexDigit })
+        else {
+          throw FLACError.invalid(op)
+        }
+        let digits = Array(value.utf8)
+        metadata.streamInfo.md5 = stride(from: 0, to: 32, by: 2).map {
+          UInt8(String(decoding: digits[$0..<$0 + 2], as: UTF8.self), radix: 16)!
+        }
+      case "--set-min-blocksize", "--set-max-blocksize", "--set-min-framesize",
+        "--set-max-framesize",
+        "--set-sample-rate", "--set-channels", "--set-bps":
+        guard let value, let number = Int(value), number >= 0 else { throw FLACError.invalid(op) }
+        switch op {
+        case "--set-min-blocksize": metadata.streamInfo.minimumBlockSize = number
+        case "--set-max-blocksize": metadata.streamInfo.maximumBlockSize = number
+        case "--set-min-framesize": metadata.streamInfo.minimumFrameSize = number
+        case "--set-max-framesize": metadata.streamInfo.maximumFrameSize = number
+        default:
+          metadata.streamInfo.format = try PCMFormat(
+            sampleRate: op == "--set-sample-rate" ? number : s.format.sampleRate,
+            channels: op == "--set-channels" ? number : s.format.channels,
+            bitsPerSample: op == "--set-bps" ? number : s.format.bitsPerSample)
+        }
       case "--add-seekpoint":
         guard let value else { throw FLACError.invalid(op) }
         let entries = try seekTemplate(
@@ -257,10 +339,10 @@ private struct Command {
         let idx = metadata.blocks.firstIndex(where: { $0.type == 3 })
         var samples = entries.map(\.sample)
         if let idx, case .seekTable(let pts) = metadata.blocks[idx] { samples += pts.map(\.sample) }
-        let table = try MetadataBlock.seekTable(populateSeekTable(samples, bytes: bytes))
+        let table = try MetadataBlock.seekTable(populateSeekTable(samples, bytes: readBytes(file)))
         if let idx { metadata.blocks[idx] = table } else { metadata.blocks.insert(table, at: 0) }
       case "--append":
-        let data = try readBytes("-")
+        let data = try readBytes(appendSource ?? "-")
         var p = 0
         var index = min(numbers?.first ?? metadata.blocks.count, metadata.blocks.count)
         guard !data.isEmpty, (numbers?.count ?? 0) <= 1 else { throw FLACError.invalid(op) }
@@ -313,6 +395,7 @@ private struct Command {
           cd: format.channels <= 2 && format.bitsPerSample == 16 && format.sampleRate == 44100,
           leadOut: s.totalSamples)
         metadata.blocks.append(.cueSheet(cue))
+        guard cueSeekpoints else { continue }
         let locations = cue.tracks.dropLast().flatMap { t in
           t.indices.filter { $0.number == 1 }.map { t.offset + $0.offset }
         }
@@ -321,9 +404,11 @@ private struct Command {
           case .seekTable(let existing) = metadata.blocks[index]
         {
           requests += existing.map(\.sample)
-          metadata.blocks[index] = try .seekTable(populateSeekTable(requests, bytes: bytes))
+          metadata.blocks[index] = try .seekTable(
+            populateSeekTable(requests, bytes: readBytes(file)))
         } else {
-          metadata.blocks.insert(try .seekTable(populateSeekTable(requests, bytes: bytes)), at: 0)
+          metadata.blocks.insert(
+            try .seekTable(populateSeekTable(requests, bytes: readBytes(file))), at: 0)
         }
       case "--export-cuesheet-to":
         guard let value, case .cueSheet(let cue) = metadata.blocks.first(where: { $0.type == 5 })
@@ -360,14 +445,13 @@ private struct Command {
             metadata.blocks.append(.comments(vendor: vendor, fields: fields))
           }
         }
-      case "--set-tag", "--remove-tag", "--remove-first-tag", "--remove-all-tags",
+      case "--set-tag", "--set-tag-from-file", "--remove-tag", "--remove-first-tag",
+        "--remove-all-tags",
         "--remove-all-tags-except", "--remove-replay-gain", "--import-tags-from":
         switch op {
-        case "--set-tag":
-          guard let value, let split = value.firstIndex(of: "="), split > value.startIndex else {
-            throw FLACError.invalid(op)
-          }
-          fields.append(value)
+        case "--set-tag", "--set-tag-from-file":
+          guard let value else { throw FLACError.invalid(op) }
+          fields.append(try vorbisTag(value, fromFile: op == "--set-tag-from-file"))
         case "--remove-tag": fields.removeAll(where: matches)
         case "--remove-first-tag":
           if let i = fields.firstIndex(where: matches) { fields.remove(at: i) }
@@ -381,8 +465,7 @@ private struct Command {
             throw FLACError.invalid(op)
           }
           let imported = text.split(whereSeparator: \.isNewline).map(String.init)
-          guard imported.allSatisfy({ $0.contains("=") }) else { throw FLACError.invalid(op) }
-          fields += imported
+          fields += try imported.map { try vorbisTag($0) }
         }
         if let comment {
           metadata.blocks[comment] = .comments(vendor: vendor, fields: fields)

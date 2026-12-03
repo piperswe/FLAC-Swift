@@ -62,7 +62,7 @@ struct Command {
         print("flac 1.5.0")
         exit(0)
       case "--help", "-h":
-        print("Usage: flac [-d | -t] [-0 ... -8] [-f] [-c | -o FILE] [--ogg] [--verify] INPUT ...")
+        print(commandHelp)
         exit(0)
       case "--no-adaptive-mid-side": loose = false
       case "--no-force": force = false
@@ -82,16 +82,14 @@ struct Command {
       case "--no-replay-gain": replayGain = false
       case "--picture": pictures.append(try readPicture(value()))
       case "--tag-from-file":
-        let pair = try value().split(separator: "=", maxSplits: 1)
-        guard pair.count == 2,
-          let contents = String(bytes: try readBytes(String(pair[1])), encoding: .utf8)
-        else {
-          throw FLACError.invalid("tag file")
-        }
-        tags.append(String(pair[0]) + "=" + contents)
+        tags.append(try vorbisTag(value(), fromFile: true))
       case "--analyze", "-a": mode = .analyze
-      case "--force-legacy-wave-format": waveExtensible = false; kind = "wav"
-      case "--force-extensible-wave-format": waveExtensible = true; kind = "wav"
+      case "--force-legacy-wave-format":
+        waveExtensible = false
+        kind = "wav"
+      case "--force-extensible-wave-format":
+        waveExtensible = true
+        kind = "wav"
       case "--decode-chained-stream": followLinks = true
       case "--ignore-chunk-sizes": ignoreChunkSizes = true
       case "--no-ignore-chunk-sizes": ignoreChunkSizes = false
@@ -180,10 +178,7 @@ struct Command {
       case "--until": until = try value()
       case "--output-prefix": outputPrefix = try value()
       case "--output-name", "-o": output = try value()
-      case "--tag", "-T":
-        let v = try value()
-        guard v.contains("=") else { throw FLACError.invalid(name) }
-        tags.append(v)
+      case "--tag", "-T": tags.append(try vorbisTag(value()))
       default:
         if name.count == 2, let n = Int(name.dropFirst()), (0...8).contains(n) {
           level = n
@@ -206,10 +201,15 @@ struct Command {
         }
       }
     }
-    if followLinks && (mode == .encode || skipText != nil || until != nil || cueRange != nil || recover) {
+    if followLinks
+      && (mode == .encode || skipText != nil || until != nil || cueRange != nil || recover)
+    {
       throw FLACError.invalid("incompatible chained-stream options")
     }
-    if inputs.isEmpty { print("Usage: flac [OPTIONS] FILE ..."); exit(0) }
+    if inputs.isEmpty {
+      print("Usage: flac [OPTIONS] FILE ...")
+      exit(0)
+    }
     if replayGain
       && (mode != .encode || stdout || output == "-" || ogg
         || (inputs.contains("-") && output == nil))
@@ -291,7 +291,9 @@ struct Command {
       }
     }
     if mode == .test && file != "-" && !recover {
-      try FLACDecoder.decode(file: URL(fileURLWithPath: file), serialNumber: decodeSerial, followLinks: followLinks) { _ in }
+      try FLACDecoder.decode(
+        file: URL(fileURLWithPath: file), serialNumber: decodeSerial, followLinks: followLinks
+      ) { _ in }
       return nil
     }
     let bytes: [UInt8]
@@ -508,7 +510,8 @@ struct Command {
       }
       result = writeRaw(audio, little: little, signed: signed)
     } else {
-      result = try writePCMFile(audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible)
+      result = try writePCMFile(
+        audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible)
     }
     try writeBytes(result, to: destination, force: force)
     return destination
