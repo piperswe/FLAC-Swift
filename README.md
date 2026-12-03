@@ -26,7 +26,7 @@ let bytes = try FLACEncoder.encode(samples, format: format)
 let recovered = try FLACDecoder.decode(bytes).flatMap(\.samples)
 ```
 
-For sequential encoding, construct `FLACEncoder` with a throwing write callback, feed planar or interleaved samples and call `finish()`. A seekable destination can also supply `rewriteHeader` to fill in lengths, seek offsets and the PCM MD5. `FLACDecoder` accepts arbitrary byte chunks and emits each frame through a throwing callback. Call `finish()` to detect truncation or a stream checksum mismatch. The [round-trip example](Examples/Sources/roundtrip/main.swift) exercises both streaming interfaces from a downstream package.
+For sequential encoding, construct `FLACEncoder` with a throwing write callback, feed planar or interleaved samples and call `finish()`. A seekable destination can also supply `rewriteHeader` to fill in lengths, seek offsets and the PCM MD5. `FLACDecoder` accepts arbitrary byte chunks and emits each frame through a throwing callback. Call `finish()` to detect truncation or a stream checksum mismatch. The [round-trip example](Examples/Sources/roundtrip/main.swift) exercises both streaming interfaces from a downstream package. The `encode-file` and `decode-file` examples port the release’s canonical 16-bit stereo WAVE examples. Run either with `swift run --package-path Examples encode-file in.wav out.flac` or `swift run --package-path Examples decode-file in.flac out.wav`.
 
 `FLACMetadata.edit(input:output:_:)` edits native FLAC metadata and copies the existing audio frames. Same-size header replacements can update the source file in place. `FLACMetadata(file:)` reads a header, and `FLACMetadataIterator` offers file-backed navigation and edits. `FLACReader` supports native seek tables and indexes the page granules of chained Ogg files. Its `linkMetadata` gives the format of each link.
 
@@ -36,7 +36,7 @@ Build the separate package with `swift build --package-path Native -c release`. 
 
 ## Verification
 
-The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites and compile the Apple simulator targets. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
+The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites and compile the Apple simulator targets. During development, `Tests/Reference/verify.sh --pinned-ogg` checks the consumer against the current Git revision. The release command requires a semantic version. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
 
 ## Licenses
 
