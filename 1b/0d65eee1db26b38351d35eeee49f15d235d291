@@ -1,0 +1,51 @@
+Tests/Reference/linux.sh
+  s_b6d7c82804d32b::t_93dabcafe9994c 3
+Tests/Reference/dependency.py
+  s_b6d7c82804d32b::t_93dabcafe9994c 33-39
+Package.swift
+  s_b6d7c82804d32b::t_3bc1341caa0eb8 15
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_e43ed03eb8f041 38
+README.md
+  s_b6d7c82804d32b::t_e43ed03eb8f041 3,39,41
+.github/workflows/verification.yml
+  s_b6d7c82804d32b::t_93dabcafe9994c 26,44
+Examples/Package.resolved
+  s_fa97d1187c1932::t_f4d9286edadb9a 2,9-10
+Native/Package.resolved
+  s_321ba37b581bb5::t_128d64db0ec9f4 2,9-10
+Package.resolved
+  s_321ba37b581bb5::t_a44d910f70183f 2,9-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1b0d65eee1db26b38351d35eeee49f15d235d291",
+  "prompts": {},
+  "sessions": {
+    "s_321ba37b581bb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23933-36ae-7de2-8a00-6713ab8a4529",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_fa97d1187c1932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c35-d910-7730-85ba-c49387c495b3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
