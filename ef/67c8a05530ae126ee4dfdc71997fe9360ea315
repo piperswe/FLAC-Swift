@@ -1,0 +1,20 @@
+Tests/Reference/linux.sh
+  s_b6d7c82804d32b::t_4984b34eeb8f1d 20-27,29
+  s_b6d7c82804d32b::t_4c9ac233729f63 18-19,28,31-33,41-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef67c8a05530ae126ee4dfdc71997fe9360ea315",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
