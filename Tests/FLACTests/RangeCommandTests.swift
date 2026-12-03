@@ -93,14 +93,13 @@
           }
           for (selection, range) in ranges + cues {
             let result = "decoded." + kind
-            // The reference uses a FLAC-to-FLAC transcode for FLAC output.
-            let outputFlags = kind == "flac" ? ["-fs"] : ["-dfs"] + (kind == "raw" ? rawFormat : [])
+            // test_flac.sh uses --decode even when the output filename ends in .flac.
+            let outputFlags = ["-dfs"] + (kind == "raw" ? rawFormat : [])
             try work.run("flac", outputFlags + selection + ["-o", result, master])
             let data = Array(try Data(contentsOf: work.file(result)))
             let decoded: [Int32]
             switch kind {
             case "raw": decoded = data.map { Int32(Int8(bitPattern: $0)) }
-            case "flac": decoded = try FLACDecoder.decode(data).flatMap(\.samples)
             default: decoded = try readPCMFile(data).samples
             }
             XCTAssertEqual(decoded, Array(samples[range]), selection.joined(separator: " "))
