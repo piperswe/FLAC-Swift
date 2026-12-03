@@ -1,0 +1,25 @@
+Sources/FLACCommand/InputFile.swift
+  s_162ee54cebb3bd::t_07689e95441730 1-45
+Sources/FLACCommand/RawStream.swift
+  s_162ee54cebb3bd::t_e8873488b02176 124
+Sources/FLACCommand/main.swift
+  s_162ee54cebb3bd::t_759dbb9c8d316e 33,776,782,788,790,802-804
+Tests/FLACTests/FileCommandTests.swift
+  s_162ee54cebb3bd::t_d157f603ffc651 40-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "893583076199a2c29dec6ec41838e9c3a105c75c",
+  "prompts": {},
+  "sessions": {
+    "s_162ee54cebb3bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a58-57b4-7740-a7a8-a9fe7fc8e536",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
