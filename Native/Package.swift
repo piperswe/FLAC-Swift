@@ -20,7 +20,7 @@ let package = Package(
     .target(name: "WrapperInspection", dependencies: ["FLACXX"], path: "Tests/WrapperInspection"),
     .testTarget(
       name: "WrapperTests", dependencies: ["FLACXX", "Exports", "WrapperInspection"],
-      swiftSettings: [.interoperabilityMode(.Cxx)]),
+      resources: [.copy("Fixtures")], swiftSettings: [.interoperabilityMode(.Cxx)]),
   ],
   cxxLanguageStandard: .cxx17
 )

@@ -9,6 +9,13 @@ final class WrapperMetadataTests: XCTestCase {
     var stream = FLAC.Metadata.StreamInfo()
     stream.set_min_blocksize(576)
     stream.set_max_blocksize(4096)
+    stream.set_min_framesize(0)
+    stream.set_max_framesize(0)
+    let md5 = [UInt8](repeating: 0, count: 16)
+    stream.set_md5sum(md5)
+    XCTAssertTrue(streamMD5Equals(stream, md5))
+    XCTAssertEqual(stream.get_min_framesize(), 0)
+    XCTAssertEqual(stream.get_max_framesize(), 0)
     stream.set_sample_rate(44100)
     stream.set_channels(2)
     stream.set_bits_per_sample(24)
@@ -26,6 +33,11 @@ final class WrapperMetadataTests: XCTestCase {
 
   func testApplicationCopy() {
     var app = FLAC.Metadata.Application()
+    let id: [UInt8] = [0xfe, 0xdc, 0xba, 0x98]
+    var payload: [UInt8] = [0xf0, 0xe1, 0xd2, 0xc3]
+    app.set_id(id)
+    XCTAssertTrue(app.set_data(&payload, 4, true))
+    XCTAssertTrue(applicationEquals(app, id, payload, 4))
     XCTAssertTrue(app.set_data([1, 2, 3], 3))
     XCTAssertEqual(applicationLength(app), 7)
     var copy = app
@@ -70,6 +82,19 @@ extension WrapperMetadataTests {
       XCTAssertEqual(entry.get_field_name_length(), 5)
       XCTAssertEqual(entry.get_field_value_length(), 6)
     }
+    var entry = second
+    XCTAssertTrue(rawEntryEquals(entry, "name2=value2"))
+    XCTAssertTrue(entryPartsEqual(entry, "name2", "value2"))
+    XCTAssertTrue(entry.set_field_name("name1"))
+    XCTAssertTrue(entryHasField(entry, "name1=value2"))
+    XCTAssertTrue(entry.set_field_value("value1", 6))
+    XCTAssertTrue(entryHasField(entry, "name1=value1"))
+    XCTAssertTrue(entry.set_field_value("value1"))
+    XCTAssertTrue(entryPartsEqual(entry, "name1", "value1"))
+    XCTAssertTrue(entry.set_field("name0=value0", 12))
+    XCTAssertTrue(entryHasField(entry, "name0=value0"))
+    XCTAssertTrue(entry.set_field("name0=value0"))
+    XCTAssertTrue(entryPartsEqual(entry, "name0", "value0"))
     var copy = second
     XCTAssertTrue(copy.set_field_name("newName"))
     XCTAssertTrue(copy.set_field_value("value", 5))
@@ -98,8 +123,37 @@ extension WrapperMetadataTests {
     XCTAssertTrue(entryHasField(block.get_comment(1), "name3=value3"))
   }
 
+  func testCueSheetTrackConstructorsAndFields() {
+    let blank = FLAC.Metadata.CueSheet.Track()
+    let copy = copyRawTrack(blank)
+    var track = copy
+    for value in [blank, copy, track] {
+      XCTAssertTrue(value.is_valid())
+      XCTAssertEqual(value.get_offset(), 0)
+      XCTAssertEqual(value.get_number(), 0)
+      XCTAssertTrue(trackISRCEquals(value, ""))
+      XCTAssertEqual(value.get_type(), 0)
+      XCTAssertFalse(value.get_pre_emphasis())
+      XCTAssertEqual(value.get_num_indices(), 0)
+    }
+    track.set_offset(588)
+    track.set_number(1)
+    track.set_isrc("ABCDE1234567")
+    track.set_type(1)
+    track.set_pre_emphasis(true)
+    XCTAssertEqual(track.get_offset(), 588)
+    XCTAssertEqual(track.get_number(), 1)
+    XCTAssertTrue(trackISRCEquals(track, "ABCDE1234567"))
+    XCTAssertEqual(track.get_type(), 1)
+    XCTAssertTrue(track.get_pre_emphasis())
+    XCTAssertTrue(trackISRCEquals(copy, ""))
+  }
+
   func testCueSheetTrackAndIndexEditing() {
     var cue = FLAC.Metadata.CueSheet()
+    XCTAssertTrue(catalogEquals(cue, ""))
+    XCTAssertEqual(cue.get_lead_in(), 0)
+    XCTAssertFalse(cue.get_is_cd())
     XCTAssertEqual(cue.get_num_tracks(), 0)
     cue.set_media_catalog_number(
       Array("1234567890123".utf8CString) + Array(repeating: 0, count: 115))
