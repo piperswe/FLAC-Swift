@@ -257,9 +257,9 @@ extension MetadataObjectTests {
         let comment = block.pointee.data.vorbis_comment
         XCTAssertEqual(comment.num_comments, UInt32(fields.count), line: line)
         XCTAssertEqual(String(cString: comment.vendor_string.entry), vendor, line: line)
-        XCTAssertEqual(
-          block.pointee.length,
-          UInt32(8 + vendor.utf8.count + fields.reduce(0) { $0 + 4 + $1.utf8.count }), line: line)
+        var payloadLength = 8 + vendor.utf8.count
+        for field in fields { payloadLength += 4 + field.utf8.count }
+        XCTAssertEqual(block.pointee.length, UInt32(payloadLength), line: line)
         guard comment.num_comments == fields.count else { return }
         for (i, field) in fields.enumerated() {
           XCTAssertEqual(comment.comments[i].length, UInt32(field.utf8.count), line: line)
@@ -295,8 +295,9 @@ extension MetadataObjectTests {
       if copy != 0 {
         oracle.check(block, at: 1076)
       } else {
+        let replacement = try XCTUnwrap(FLAC__metadata_object_new(FLAC__METADATA_TYPE_VORBIS_COMMENT))
         FLAC__metadata_object_delete(block)
-        block = try XCTUnwrap(FLAC__metadata_object_new(FLAC__METADATA_TYPE_VORBIS_COMMENT))
+        block = replacement
         try assertClone(block)
         oracle.check(block, at: 1417)
       }
