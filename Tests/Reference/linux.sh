@@ -15,9 +15,22 @@ docker run --rm --platform linux/amd64 -e FLAC__TEST_LEVEL -e FLAC_SWIFT_TEST_LE
     cd /source
     tar --exclude=.build --exclude=.swiftpm --exclude=.git -cf - . | tar -xf - -C /tmp/package
     cd /tmp/package
-    swift test -c release
-    swift test -c release --package-path Native
+    # Swift 6.1 Foundation can report EINTR while copying a resource directory on
+    # emulated x86-64. Retry only this build error, starting with a fresh bundle.
+    build_tests() {
+        if swift build -c release --package-path "$1" --build-tests > /tmp/test-build.log 2>&1; then return; fi
+        cat /tmp/test-build.log >&2
+        grep -F "NSUserStringVariant=[\"Copy\"]" /tmp/test-build.log | grep -Fq "Interrupted system call" || return 1
+        swift package --package-path "$1" clean
+        swift build -c release --package-path "$1" --build-tests
+    }
+    build_tests Native
+    swift test -c release --package-path Native --skip-build
+    build_tests .
     export LD_LIBRARY_PATH=/work/prefix/lib
+    Tests/Reference/linux-upstream.sh /inputs/flac.tar.xz /work/prefix > /work/upstream.log 2>&1 &
+    upstream_pid=$!
+    swift test -c release --skip-build
     bash Tests/Reference/native-clients.sh /work/flac-1.5.0 "$PWD/Native/.build/release"
     python3 Tests/Reference/pipe-encoding.py /work/flac-1.5.0/src/flac/flac .build/release/flac
     python3 Tests/Reference/advanced.py /work/flac-1.5.0/src/flac/flac .build/release/flac
@@ -25,5 +38,8 @@ docker run --rm --platform linux/amd64 -e FLAC__TEST_LEVEL -e FLAC_SWIFT_TEST_LE
     python3 Tests/Reference/testbench.py .build/release/flac /source/.build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2 \
         --pcm-libraries /work/flac-1.5.0/src/libFLAC/.libs/libFLAC.a /work/prefix/lib/libogg.a Native/.build/release
     python3 Tests/Reference/interoperability.py /work/flac-1.5.0/src/flac/flac .build/release/flac
-    Tests/Reference/linux-upstream.sh /inputs/flac.tar.xz /work/prefix
+    upstream_status=0
+    wait "$upstream_pid" || upstream_status=$?
+    cat /work/upstream.log
+    exit "$upstream_status"
 '
