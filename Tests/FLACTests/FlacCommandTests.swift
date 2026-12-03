@@ -50,6 +50,11 @@
       for name in ["שלום.flac", "🤔.flac"] {
         try work.run("flac", ["-df", "-o", "out.wav", inputs.appendingPathComponent(name).path])
         XCTAssertFalse(try Data(contentsOf: work.file("out.wav")).isEmpty)
+        try work.run("flac", ["out.wav", "-o", name])
+        let decoded = try FLACDecoder.decode(Array(Data(contentsOf: work.file(name))))
+        XCTAssertEqual(
+          decoded.flatMap(\.samples),
+          try readPCMFile(Array(Data(contentsOf: work.file("out.wav")))).samples)
       }
     }
 

@@ -1,0 +1,170 @@
+// File, pipe and multi-input cases from FLAC 1.5.0 test_flac.sh. See COPYING.Xiph.
+#if os(macOS) || os(Linux)
+  import FLAC
+  import FLACToolSupport
+  import Foundation
+  import XCTest
+
+  final class FileCommandTests: XCTestCase {
+    private let raw = ["--force-raw-format", "--endian=big", "--sign=signed"]
+    private let mono = ["--sample-rate=44100", "--bps=8", "--channels=1"]
+
+    func testOverwriteAndOutputPrefix() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let pcm = Data(0..<50)
+      for dir in ["in", "out"] {
+        try FileManager.default.createDirectory(
+          at: work.file(dir), withIntermediateDirectories: false)
+      }
+      try pcm.write(to: work.file("in/50c.raw"))
+      try Data([42]).write(to: work.file("in/50c.flac"))
+      try work.run("flac", raw + mono + ["in/50c.raw"], success: false)
+      XCTAssertEqual(try Data(contentsOf: work.file("in/50c.flac")), Data([42]))
+      try work.run("flac", raw + mono + ["--force", "in/50c.raw"])
+      let expected = try Data(contentsOf: work.file("in/50c.flac"))
+      try work.run("flac", ["-d"] + raw + ["in/50c.flac"], success: false)
+      try work.run("flac", ["-df"] + raw + ["in/50c.flac"])
+      XCTAssertEqual(try Data(contentsOf: work.file("in/50c.raw")), pcm)
+      try work.run("flac", raw + mono + ["--output-prefix=out/", "in/50c.raw"])
+      XCTAssertEqual(try Data(contentsOf: work.file("out/50c.flac")), expected)
+      try work.run("flac", ["-d"] + raw + ["--output-prefix=out/", "in/50c.flac"])
+      XCTAssertEqual(try Data(contentsOf: work.file("out/50c.raw")), pcm)
+    }
+
+    func testInputSizeAndUnknownLengthContainerHeaders() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let pcm = Data(0..<50)
+      try work.run(
+        "flac", raw + mono + ["--input-size=50", "--skip=10", "-o", "skip.flac", "-"],
+        input: pcm + Data([99]))
+      XCTAssertEqual(try work.run("flac", ["-dc"] + raw + ["skip.flac"]), pcm.dropFirst(10))
+      let unknown = try work.run("flac", raw + mono + ["-c", "-"], input: pcm)
+      XCTAssertEqual(try FLACMetadata(Array(unknown)).streamInfo.totalSamples, 0)
+      try unknown.write(to: work.file("unknown.flac"))
+      let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
+      let audio = try readRaw(Array(pcm), format: format, little: false, signed: true)
+      for kind in ["wav", "aiff"] {
+        try work.run("flac", ["-d", "-o", "out." + kind, "unknown.flac"])
+        XCTAssertEqual(
+          try Data(contentsOf: work.file("out." + kind)), Data(try writePCMFile(audio, kind: kind)))
+      }
+    }
+
+    func testMultiFileEncodeDecode() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let wide = ["--sample-rate=44100", "--bps=16", "--channels=2", "--no-padding"]
+      let format = try PCMFormat(sampleRate: 44100, channels: 2, bitsPerSample: 16)
+      let extended = ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] != nil
+      let count = extended ? 49152 : 577
+      let samples = (0..<count * 2).map { Int32(Int16(truncatingIfNeeded: $0 * 813)) }
+      let audio = PCMAudio(format: format, samples: samples)
+      for kind in ["raw", "wav", "aiff", "flac"] {
+        let input: Data
+        switch kind {
+        case "raw": input = Data(writeRaw(audio, little: false, signed: true))
+        case "flac": input = try Data(FLACEncoder.encode(samples, format: format))
+        default: input = try Data(writePCMFile(audio, kind: kind))
+        }
+        for flags in [
+          [], ["-V"], ["--ogg"], ["-V", "--ogg"], ["-V", "--ogg", "--serial-number=321"],
+        ] {
+          let ext = flags.contains("--ogg") ? "oga" : "flac"
+          let stems = ["file0", "file1", "file2"]
+          let inputs = stems.map { $0 + "." + kind }
+          for file in inputs { try input.write(to: work.file(file)) }
+          try work.run("flac", ["-f"] + flags + (kind == "raw" ? raw + wide : []) + inputs)
+          let files = stems.map { $0 + "." + ext }
+          let outputOptions = kind == "raw" ? raw : kind == "aiff" ? ["--force-aiff-format"] : []
+          try work.run("flac", ["-df"] + outputOptions + files)
+          for stem in stems {
+            if kind == "flac" {
+              let wav = Array(try Data(contentsOf: work.file(stem + ".wav")))
+              XCTAssertEqual(try readPCMFile(wav).samples, samples)
+            } else {
+              XCTAssertEqual(try Data(contentsOf: work.file(stem + "." + kind)), input)
+            }
+          }
+        }
+      }
+    }
+
+    func testSeekExtremes() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let extended = ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] != nil
+      let count = extended ? 393216 : 2305
+      let pcm = Data((0..<(4 * count)).map { UInt8(truncatingIfNeeded: $0 * 139 + $0 / 23) })
+      try pcm.write(to: work.file("noise.raw"))
+      try work.run(
+        "flac",
+        raw + [
+          "-V", "-b576", "--no-padding", "--channels=2", "--bps=16",
+          "--sample-rate=44100", "noise.raw",
+        ])
+      for skip in [0, count - 2, count - 1] {
+        let output = try work.run("flac", raw + ["-dc", "--skip=\(skip)", "noise.flac"])
+        XCTAssertEqual(output, pcm.dropFirst(4 * skip))
+      }
+    }
+
+    func testTotalSampleCountBoundaries() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let level = Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? 0
+      let boundary: UInt64 = level > 1 ? 1 << 36 : 16384
+      for count in [boundary - 1, boundary, boundary + 1] {
+        let pipe = Pipe()
+        let source = Process()
+        source.executableURL = URL(fileURLWithPath: "/usr/bin/head")
+        source.arguments = ["-c", String(count), "/dev/zero"]
+        source.standardOutput = pipe
+        let encode = Process()
+        encode.executableURL = work.bin.appendingPathComponent("flac")
+        encode.arguments =
+          raw + [
+            "--force", "--verify", "--sample-rate=96000", "-b16384",
+            "--channels=1", "--bps=8", "-o", work.file("big.flac").path, "-",
+          ]
+        encode.standardInput = pipe
+        try encode.run()
+        do { try source.run() } catch {
+          encode.terminate()
+          encode.waitUntilExit()
+          throw error
+        }
+        try pipe.fileHandleForWriting.close()
+        try pipe.fileHandleForReading.close()
+        source.waitUntilExit()
+        encode.waitUntilExit()
+        XCTAssertEqual(source.terminationStatus, 0)
+        XCTAssertEqual(encode.terminationStatus, 0)
+        try work.run("flac", ["-t", "big.flac"])
+        let stored = try work.run("metaflac", ["--show-total-samples", "big.flac"])
+        XCTAssertEqual(String(decoding: stored, as: UTF8.self), "\(count < 1 << 36 ? count : 0)\n")
+      }
+    }
+
+    func testMinimumBitrateAndThreadCounts() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let source = work.fixtures.appendingPathComponent("transcode/input-VA.flac").path
+      try work.run(
+        "flac",
+        ["-f", "--no-padding", "--no-seektable", "--limit-min-bitrate", "-o", "out.flac", source])
+      XCTAssertGreaterThanOrEqual(try Data(contentsOf: work.file("out.flac")).count, 1022)
+      let pcm = Data((0..<65536).map { UInt8(truncatingIfNeeded: $0 * 139 + $0 / 127) })
+      try pcm.write(to: work.file("source.raw"))
+      var expected: Data?
+      for count in [1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 32, 63, 64] {
+        try work.run(
+          "flac", ["-fV", "--threads=\(count)"] + raw + mono + ["-o", "out.flac", "source.raw"])
+        let encoded = try Data(contentsOf: work.file("out.flac"))
+        if let expected { XCTAssertEqual(encoded, expected) } else { expected = encoded }
+        XCTAssertEqual(try work.run("flac", ["-dc"] + raw + ["out.flac"]), pcm)
+      }
+    }
+  }
+#endif
