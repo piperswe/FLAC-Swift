@@ -105,6 +105,33 @@
       }
     }
 
+    func testOptionalForeignMetadataAndForcedRawInput() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let source = work.fixtures.appendingPathComponent("level-5.flac")
+      let plain = try work.run("flac", ["-dcs", source.path])
+      try work.run(
+        "flac", ["-ds", "--keep-foreign-metadata-if-present", "-o", "out.wav", source.path])
+      let expected = try readPCMFile(Array(plain)).samples
+      XCTAssertEqual(
+        try readPCMFile(Array(Data(contentsOf: work.file("out.wav")))).samples, expected)
+      for flags in [["--keep-foreign-metadata"], ["-w", "--keep-foreign-metadata-if-present"]] {
+        try work.run("flac", ["-dfs", "-o", "out.wav"] + flags + [source.path], success: false)
+      }
+      let pcm = Data("fLaC12345678raw bytes".utf8)
+      try pcm.write(to: work.file("in.raw"))
+      let args = [
+        "--force-raw-format", "--endian=little", "--sign=signed", "--bps=8", "--channels=1",
+        "--sample-rate=8000",
+      ]
+      try work.run("flac", args + ["--input-size=4", "in.raw"], success: false)
+      try work.run("flac", args + ["in.raw"])
+      XCTAssertEqual(
+        try work.run(
+          "flac", ["-dcs", "--force-raw-format", "--sign=signed", "--endian=little", "in.flac"]),
+        pcm)
+    }
+
     func testStreamableSubsetAndLax() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

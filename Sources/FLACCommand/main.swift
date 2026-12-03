@@ -35,6 +35,7 @@ struct Command {
   var tags: [String] = [], inputs: [String] = []
   var seektable = true, channelMap = true, keepForeign = false, precisionSearch = false
   var explicitPadding = false, limitMinimumBitrate = false
+  var relaxedForeign = false
   var outputPrefix: String?, cueFile: String?, cueRange: String?
   var seekSpecifications: [String] = []
   var inputSize: Int?, minimumPartition: Int?, apodization: String?
@@ -125,7 +126,9 @@ struct Command {
       case "--no-ogg": ogg = false
       case "--no-decode-through-errors": recover = false
       case "--no-qlp-coeff-prec-search": precisionSearch = false
-      case "--no-keep-foreign-metadata": keepForeign = false
+      case "--no-keep-foreign-metadata":
+        keepForeign = false
+        relaxedForeign = false
       case "--delete-input-file": deleteInput = true
       case "--no-delete-input-file": deleteInput = false
       case "--preserve-modtime": preserveTime = true
@@ -173,7 +176,10 @@ struct Command {
       case "--channel-map":
         guard try value() == "none" else { throw FLACError.invalid(name) }
         channelMap = false
-      case "--keep-foreign-metadata", "--keep-foreign-metadata-if-present": keepForeign = true
+      case "--keep-foreign-metadata": keepForeign = true
+      case "--keep-foreign-metadata-if-present":
+        keepForeign = true
+        relaxedForeign = true
       case "--qlp-coeff-precision-search": precisionSearch = true
       case "--disable-verbatim-subframes": allowVerbatim = false
       case "--disable-constant-subframes": allowConstant = false
@@ -301,6 +307,10 @@ struct Command {
     if mode == .encode && cueFile != nil && inputs.count > 1 {
       throw FLACError.invalid("cuesheet requires one input")
     }
+    if let depth, ![8, 16, 24, 32].contains(depth) { throw FLACError.invalid("raw PCM bit depth") }
+    if let channels, !(1...8).contains(channels) {
+      throw FLACError.invalid("raw PCM channel count")
+    }
     if followLinks
       && (mode == .encode || skipText != nil || until != nil || cueRange != nil || recover)
     {
@@ -372,16 +382,51 @@ struct Command {
     }
   }
 
+  private func readForeign<T>(file: String, _ read: () throws -> T) throws -> T? {
+    do { return try read() } catch {
+      guard relaxedForeign && !warningsAsErrors else { throw error }
+      if !quietErrors {
+        FileHandle.standardError.write(
+          Data("\(file): WARNING reading foreign metadata: \(error)\n".utf8))
+      }
+      return nil
+    }
+  }
+
   func run(_ file: String) throws -> String? {
+    if keepForeign && (file == "-" || stdout || output == "-") {
+      throw FLACError.invalid("foreign metadata requires seekable input and output files")
+    }
+    if mode == .encode && file != "-" && inputSize != nil,
+      (try? URL(fileURLWithPath: file).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile)
+        == true
+    {
+      throw FLACError.invalid("input-size requires a sequential raw input")
+    }
     if mode == .analyze { return try analyze(file) }
-    if mode == .encode, file == "-", let channels, let depth, let rate, let little, let signed,
+    if mode == .encode, raw || file == "-", let channels, let depth, let rate, let little,
+      let signed,
       skipText == nil, until == nil, cueFile == nil, !keepForeign
     {
       let format = try PCMFormat(sampleRate: rate, channels: channels, bitsPerSample: depth)
+      let handle =
+        file == "-"
+        ? FileHandle.standardInput : try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+      defer { if file != "-" { try? handle.close() } }
+      var size = inputSize
+      if file != "-", let length = try? handle.seekToEnd() {
+        guard let length = Int(exactly: length) else { throw FLACError.invalid("input size") }
+        size = length
+        try handle.seek(toOffset: 0)
+      }
+      let base = (file as NSString).deletingPathExtension
+      let stem = outputPrefix.map { $0 + (base as NSString).lastPathComponent } ?? base
+      let destination =
+        stdout ? "-" : output ?? (file == "-" ? "-" : stem + (ogg ? ".oga" : ".flac"))
       try encodeStream(
-        input: .standardInput, byteCount: inputSize, format: format, little: little, signed: signed,
-        destination: stdout ? "-" : output ?? "-")
-      return stdout ? "-" : output ?? "-"
+        input: handle, byteCount: size, format: format, little: little, signed: signed,
+        destination: destination)
+      return destination
     }
     if mode == .encode, file != "-", !raw, inputSize == nil,
       skipText == nil, until == nil, cueFile == nil, !keepForeign
@@ -445,7 +490,9 @@ struct Command {
       bytes = try readBytes(file)
     }
     let suffix = (file as NSString).pathExtension.lowercased()
-    let inputFLAC = bytes.starts(with: Array("fLaC".utf8)) || bytes.starts(with: Array("OggS".utf8))
+    let inputFLAC =
+      (mode != .encode || !raw)
+      && (bytes.starts(with: "fLaC".utf8) || bytes.starts(with: "OggS".utf8))
     var gainFrames: [(Range<Int>, GainSynthesis)] = []
     var audio: PCMAudio
     var sourceBlocks: [MetadataBlock] = []
@@ -561,7 +608,9 @@ struct Command {
     }
     let foreign: (kind: String, bytes: [UInt8])?
     if keepForeign && mode == .decode {
-      foreign = try restoreForeignMetadata(FLACMetadata(bytes).blocks, audio: audio)
+      foreign = try readForeign(file: file) {
+        try restoreForeignMetadata(sourceBlocks, audio: audio)
+      }
     } else {
       foreign = nil
     }
@@ -610,7 +659,16 @@ struct Command {
       }
       if let cue { blocks.append(.cueSheet(cue)) }
       blocks.append(.comments(vendor: "", fields: tags))
-      if keepForeign { blocks += try foreignMetadata(bytes) }
+      if keepForeign {
+        guard
+          !raw && !inputFLAC
+            && ["RIFF", "RF64", "riff", "FORM"].contains(
+              String(decoding: bytes.prefix(4), as: UTF8.self))
+        else {
+          throw FLACError.invalid("foreign metadata requires a PCM container")
+        }
+        blocks += try readForeign(file: file) { try foreignMetadata(bytes) } ?? []
+      }
       if padding >= 0 { blocks.append(.padding(padding)) }
       if inputFLAC {
         let preserveTime = skip == 0 && end == length
