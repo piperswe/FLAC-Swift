@@ -1,0 +1,37 @@
+Native/Tests/WrapperTests/OwnershipTests.swift
+  s_b6d7c82804d32b::t_24c072f985d6de 6,52-54
+Native/Tests/ReleaseFixtures/ReleaseFixtures.swift
+  s_b6d7c82804d32b::t_24c072f985d6de 1-28
+Native/Package.swift
+  s_b6d7c82804d32b::t_24c072f985d6de 18,20,23-24
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_ed3e6738488d56 82-88
+Native/Tests/NativeTests/ReleaseDecoderTests.swift
+  s_b6d7c82804d32b::t_5e2d6d64565855 1-342
+Native/Tests/NativeTests/ReleaseEncoderTests.swift
+  s_b6d7c82804d32b::t_4aaee69186ed02 1-144
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_7036135e4971c8 7-9
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_e913e4f105da3e 80-83
+Tests/Reference/native-fixtures.sha256
+  s_b6d7c82804d32b::t_d6d38d974b6743 1-5
+Tests/Reference/verify.sh
+  s_b6d7c82804d32b::t_d8555d2823d110 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "67cf447b3db7dec193358d8823d67af063f56023",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
