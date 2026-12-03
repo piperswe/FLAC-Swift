@@ -1,7 +1,7 @@
 // Test vectors from FLAC 1.5.0 src/test_libFLAC. See COPYING.GPL.
 import XCTest
 
-@testable import FLAC
+@_spi(Native) @testable import FLAC
 
 final class PrimitivesTests: XCTestCase {
   func testUnalignedFields() throws {

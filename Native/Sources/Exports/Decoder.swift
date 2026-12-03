@@ -1,5 +1,5 @@
 import CFLAC
-import FLAC
+@_spi(Native) import FLAC
 import Foundation
 
 public typealias DecoderPointer = UnsafeMutablePointer<FLAC__StreamDecoder>
@@ -13,6 +13,10 @@ private enum DecodeEvent {
 final class DecoderState {
   var state = FLAC__STREAM_DECODER_UNINITIALIZED
   var md5 = false
+  var checksum = PCMChecksum()
+  var expectedMD5: [UInt8]?
+  var checksumEnabled = false
+  var checksumMatches: Bool { expectedMD5.map { checksum.digest() == $0 } ?? true }
   var chained = false, ogg = false
   var serial: UInt32?
   var position: UInt64 = 0
@@ -39,13 +43,16 @@ final class DecoderState {
     events.removeAll()
     seekMetadata.removeAll()
     sample = 0
+    checksum = PCMChecksum()
+    checksumEnabled = md5
+    expectedMD5 = md5 ? Array(repeating: 0, count: 16) : nil
     eof = false
     valid = true
     seekTarget = nil
     linkLengths.removeAll()
     position = 0
     stream = FLACDecoder(
-      verifyMD5: md5, verifyStreamInfo: false, inspectSubframes: true,
+      verifyMD5: false, verifyStreamInfo: false, inspectSubframes: true,
       serialNumber: chained ? nil : serial,
       onLinkEnd: { [unowned self] in self.events.append(.endLink($0)) },
       onMetadata: { [unowned self] header in
@@ -80,7 +87,7 @@ public func decoderDelete(_ p: DecoderPointer?) {
 public func decoderFinish(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   guard s.state != FLAC__STREAM_DECODER_UNINITIALIZED else { return 1 }
-  let valid = s.valid
+  let valid = s.valid && s.checksumMatches
   // Releasing the old state closes owned files and drops all client callbacks.
   let old = Unmanaged<DecoderState>.fromOpaque(UnsafeRawPointer(p.pointee.private_))
   p.pointee.private_ = OpaquePointer(Unmanaged.passRetained(DecoderState()).toOpaque())
@@ -111,7 +118,7 @@ private func nextEvent(_ p: DecoderPointer) throws -> DecodeEvent? {
     guard (0...bytes.count).contains(n) else { throw FLACError.invalid("read length") }
     if n > 0 { try codec.feed(Array(bytes.prefix(n))) }
     if s.eof {
-      do { try codec.finish() } catch FLACError.checksum("STREAMINFO MD5") { s.valid = false }
+      try codec.finish()
     }
   }
   return s.events.isEmpty ? nil : s.events.removeFirst()
@@ -137,6 +144,8 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
   case .metadata(let block, let last):
     if case .streamInfo(let info) = block {
       s.sample = 0
+      s.checksum = PCMChecksum()
+      s.expectedMD5 = s.checksumEnabled && info.md5.contains(where: { $0 != 0 }) ? info.md5 : nil
       s.position = 4
       s.total = info.totalSamples
       s.format = info.format
@@ -166,6 +175,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
     s.assignment = FLAC__ChannelAssignment(rawValue: UInt32(max(0, pcm.channelAssignment - 7)))
     s.state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC
     if !skip, let write = s.write {
+      if s.expectedMD5 != nil { s.checksum.append(pcm.samples, depth: pcm.format.bitsPerSample) }
       var frame = FLAC__Frame()
       frame.header.blocksize = s.blocksize
       frame.header.channels = UInt32(pcm.format.channels)
@@ -203,7 +213,7 @@ private func process(
       if s.state == FLAC__STREAM_DECODER_END_OF_STREAM { return 1 }
       if s.state == FLAC__STREAM_DECODER_END_OF_LINK {
         if linkOnly || single { return 1 }
-        s.state = FLAC__STREAM_DECODER_SEARCH_FOR_METADATA
+        _ = decoderFinishLink(p)
       }
       if metadataOnly && s.state == FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC { return 1 }
       guard let event = try nextEvent(p) else {
@@ -225,7 +235,11 @@ private func process(
 @_cdecl("FLAC__stream_decoder_process_single")
 public func decoderSingle(_ p: DecoderPointer) -> Int32 { process(p, single: true) }
 @_cdecl("FLAC__stream_decoder_skip_single_frame")
-public func decoderSkip(_ p: DecoderPointer) -> Int32 { process(p, single: true, skip: true) }
+public func decoderSkip(_ p: DecoderPointer) -> Int32 {
+  let state = decoderState(p).state
+  guard state != FLAC__STREAM_DECODER_SEARCH_FOR_METADATA && state != FLAC__STREAM_DECODER_READ_METADATA else { return 0 }
+  return process(p, single: true, skip: true)
+}
 @_cdecl("FLAC__stream_decoder_process_until_end_of_metadata")
 public func decoderMetadata(_ p: DecoderPointer) -> Int32 { process(p, metadataOnly: true) }
 @_cdecl("FLAC__stream_decoder_process_until_end_of_stream")
@@ -254,6 +268,8 @@ public func decoderSeek(_ p: DecoderPointer, _ target: UInt64) -> Int32 {
     }
   }
   s.reset()
+  s.checksumEnabled = false
+  s.expectedMD5 = nil
   s.seekTarget = target
   while s.seekTarget != nil {
     if s.state == FLAC__STREAM_DECODER_END_OF_LINK { _ = decoderFinishLink(p) }
@@ -293,6 +309,7 @@ public func decoderLink(_ p: DecoderPointer) -> Int32 { process(p, linkOnly: tru
 public func decoderSkipLink(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   guard s.ogg && s.stream != nil else { return 0 }
+  s.expectedMD5 = nil
   do {
     while let event = try nextEvent(p) {
       if case .endLink(let count) = event {
@@ -320,13 +337,18 @@ public func decoderSkipLink(_ p: DecoderPointer) -> Int32 {
 public func decoderFinishLink(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   guard s.state == FLAC__STREAM_DECODER_END_OF_LINK else { return 0 }
+  let valid = s.valid && s.checksumMatches
+  s.expectedMD5 = nil
+  s.checksumEnabled = s.md5
   s.state = FLAC__STREAM_DECODER_SEARCH_FOR_METADATA
-  return s.valid ? 1 : 0
+  return valid ? 1 : 0
 }
 @_cdecl("FLAC__stream_decoder_flush")
 public func decoderFlush(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   guard s.stream != nil else { return 0 }
+  s.expectedMD5 = nil
+  s.checksumEnabled = false
   // Bytes accepted by the demuxer may contain the following packet header. Keep
   // its logical stream and discard PCM that the consumer has not received.
   for event in s.events {

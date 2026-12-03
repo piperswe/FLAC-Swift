@@ -110,6 +110,37 @@ final class ReleaseDecoderTests: XCTestCase {
     XCTAssertEqual(status, FLAC__STREAM_DECODER_INIT_STATUS_OK)
   }
 
+  func testMD5FinalizationWithPartialDecode() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
+    let samples = (0..<9000).map { Int32($0 & 7) }
+    try FLACEncoder.encode(samples, format: format, to: file)
+    for operation in 0..<8 {
+      let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+      defer { FLAC__stream_decoder_delete(decoder) }
+      let source = DecoderInput([])
+      XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, 1), 1)
+      try start(decoder, file: file, layer: .filename, input: source, chained: false)
+      XCTAssertEqual(FLAC__stream_decoder_skip_single_frame(decoder), 0)
+      if operation > 0 {
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_metadata(decoder), 1)
+      }
+      if operation >= 2 { XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 1) }
+      if operation == 3 || operation == 4 {
+        XCTAssertEqual(FLAC__stream_decoder_skip_single_frame(decoder), 1)
+      }
+      if operation == 5 { XCTAssertEqual(FLAC__stream_decoder_flush(decoder), 1) }
+      if operation == 6 { XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 2), 1) }
+      if operation == 4 || operation == 7 {
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+      }
+      XCTAssertEqual(FLAC__stream_decoder_finish(decoder), operation >= 5 ? 1 : 0)
+      XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
+      withExtendedLifetime(source) {}
+    }
+  }
+
   func testReleaseDecoderLayersAndSeeking() throws {
     for name in fixtures {
       let file = try ReleaseFixtures.file(name)

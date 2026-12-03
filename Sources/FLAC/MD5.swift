@@ -1,5 +1,6 @@
 // MD5 is the PCM integrity checksum specified in STREAMINFO.
-struct PCMChecksum {
+@_spi(Native) public struct PCMChecksum {
+  public init() {}
   private var state: SIMD4<UInt32> = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476]
   private var buffer: [UInt8] = []
   private var length: UInt64 = 0
@@ -30,7 +31,7 @@ struct PCMChecksum {
       buffer.removeAll(keepingCapacity: true)
     }
   }
-  mutating func append(_ samples: [Int32], depth: Int) {
+  public mutating func append(_ samples: [Int32], depth: Int) {
     let width = (depth + 7) / 8
     #if _endian(little)
       if width == 4 {
@@ -73,7 +74,7 @@ struct PCMChecksum {
     }
     buffer.append(contentsOf: bytes.dropFirst(offset))
   }
-  func digest() -> [UInt8] {
+  public func digest() -> [UInt8] {
     var copy = self
     let bits = length &* 8
     copy.append(128)
