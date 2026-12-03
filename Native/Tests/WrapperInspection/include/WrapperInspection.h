@@ -82,3 +82,4 @@ inline FLAC::Metadata::CueSheet::Track copyRawTrack(const FLAC::Metadata::CueShe
 }
 
 #include "CodecLayers.h"
+#include "MetadataFiles.h"

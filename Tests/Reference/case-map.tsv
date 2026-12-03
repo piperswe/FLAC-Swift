@@ -102,3 +102,7 @@ test/test_flac.sh	312-375	ported	ContainerCommandTests/testReleasePCMRoundTrips
 test/test_flac.sh	411-455	ported	ContainerCommandTests/testReleaseRangeFixtureConversions
 test/test_flac.sh	1250-1250	ported	FlacCommandTests/testFlacToFlacMetadata
 test/test_streams.sh	179-179	ported	ContainerCommandTests/testReleaseNoiseOnStandardIO
+src/test_libFLAC/metadata_manip.c	736-782	ported	MetadataFileTests/testReleaseFileGetters
+src/test_libFLAC/metadata_manip.c	894-894	ported	MetadataFileTests/testReleaseReadOnlyIterator
+src/test_libFLAC++/metadata_manip.cpp	710-811	ported	WrapperMetadataFileTests/testReleaseFileGetters
+src/test_libFLAC++/metadata_manip.cpp	929-1508	ported	WrapperMetadataFileTests/testReleaseSimpleIterator
