@@ -1,5 +1,6 @@
 """Cross-decode both encoders and compare deterministic native bitstreams."""
 from pathlib import Path
+import argparse
 import math
 import random
 import subprocess
@@ -72,6 +73,43 @@ def verify(reference, swift, directory):
         sys.exit(f"Encoder differences (signal, depth, channels, preset): {different}")
 
 
+def verify_ietf(reference, swift, corpus, work):
+    # Include 12-, 15- and 20-bit PCM, mono through 7.1 channel layouts,
+    # high-resolution recordings and the predictor overflow checks.
+    cases = {
+        "subset": [1, 22, 23, 28, 33, 37, 38, 39, 40, 41, 42, 43, 44, 60, 61, 62, 63],
+        "uncommon": [5, 7],
+    }
+    source = work / "source.wav"
+    encoded = [work / "reference.flac", work / "swift.flac"]
+    decoded = work / "decoded.wav"
+    count = 0
+    for group, numbers in cases.items():
+        for number in numbers:
+            fixture, = (corpus / group).glob(f"{number:02} - *.flac")
+            # A short final block follows several complete blocks at every preset.
+            run(reference, "-dsf", "--until=16385", "-o", source, fixture)
+            pcm = source.read_bytes()
+            options = ["--lax"] if group == "uncommon" and number == 7 else []
+            for level in range(9):
+                for encoder, decoder, path in zip((reference, swift), (swift, reference), encoded):
+                    run(encoder, "-sf", f"-{level}", *options, "--no-padding", "--no-seektable", "-o", path, source)
+                    run(decoder, "-dsf", "-o", decoded, path)
+                    if decoded.read_bytes() != pcm:
+                        raise ValueError(f"Decoded WAVE differs for {fixture.name}, preset {level}, {decoder}")
+                if encoded[0].read_bytes() != encoded[1].read_bytes():
+                    raise ValueError(f"Encoded bytes differ for {fixture.name}, preset {level}")
+                count += 1
+    print(f"Verified {count} byte-identical IETF audio encodes and both cross-decodes.")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reference", type=Path)
+    parser.add_argument("swift", type=Path)
+    parser.add_argument("--ietf", type=Path)
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        verify(*map(lambda x: str(Path(x).resolve()), sys.argv[1:]), Path(work))
+        verify(args.reference.resolve(), args.swift.resolve(), Path(work))
+        if args.ietf:
+            verify_ietf(args.reference.resolve(), args.swift.resolve(), args.ietf, Path(work))
