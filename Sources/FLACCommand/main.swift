@@ -225,7 +225,11 @@ struct Command {
         seekSpecifications.removeAll()
       case "--no-padding": padding = -1
       case "--padding":
-        padding = try number()
+        let arg = try value()
+        guard let amount = arg == "-" ? 0 : Int(arg), amount >= 0 else {
+          throw FLACError.invalid("padding")
+        }
+        padding = amount == 0 ? -1 : amount
         explicitPadding = true
       case "--fast": level = 0
       case "--best": level = 8
@@ -476,6 +480,7 @@ struct Command {
     if mode == .test && inputSize == nil {
       let input = file == "-" ? FileHandle.standardInput : try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
       defer { if file != "-" { try? input.close() } }
+      if file != "-" { try inspectTestTags(input) }
       let decoder = CommandDecoder(self) { _ in }
       while let bytes = try input.read(upToCount: 65536), !bytes.isEmpty {
         try decoder.feed(Array(bytes))
@@ -683,7 +688,9 @@ struct Command {
         }
         blocks += try readForeign(file: file) { try foreignMetadata(bytes) } ?? []
       }
-      if padding >= 0 { blocks.append(.padding(padding)) }
+      if let size = paddingSize(samples: sampleCount, rate: audio.format.sampleRate) {
+        blocks.append(.padding(size))
+      }
       if inputFLAC {
         let preserveTime = skip == 0 && end == length
         var retained = sourceBlocks.filter { block in
@@ -714,8 +721,10 @@ struct Command {
             if case .padding(let n) = b { return n }
             return nil
           }
-          let size = explicitPadding || sizes.isEmpty ? padding : min(0xffffff, sizes.reduce(0, +))
-          if size > 0 { retained.append(.padding(size)) }
+          let existing = sizes.isEmpty ? nil : sizes.reduce(0, +)
+          if let size = paddingSize(samples: sampleCount, rate: audio.format.sampleRate, existing: existing) {
+            retained.append(.padding(size))
+          }
         }
         blocks = retained
       }

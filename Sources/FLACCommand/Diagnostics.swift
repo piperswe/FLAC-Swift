@@ -9,7 +9,32 @@ enum Verbosity {
 extension Command {
   func message(_ text: String) { FileHandle.standardError.write(Data(text.utf8)) }
 
+  func inspectTestTags(_ file: FileHandle) throws {
+    guard let length = try? file.seekToEnd() else { return }
+    try file.seek(toOffset: 0)
+    guard let prefix = try file.read(upToCount: 3), prefix.count == 3 else {
+      if !quietErrors { message("\(inputName): ERROR checking for ID3v2 tag\n") }
+      throw CommandError.reported
+    }
+    if prefix.elementsEqual("ID3".utf8) {
+      if !quietErrors {
+        message("\(inputName): WARNING, ID3v2 tag found. This is non-standard and strongly discouraged\n")
+      }
+      if warningsAsErrors { throw CommandError.reported }
+    }
+    if length >= 128 {
+      try file.seek(toOffset: length - 128)
+      if try file.read(upToCount: 3)?.elementsEqual("TAG".utf8) == true && !quietErrors {
+        message("\(inputName): NOTE, found something that looks like an ID3v1 tag. If decoding returns an error, this ID3v1 tag is probably the cause.\n")
+      }
+    }
+    try file.seek(toOffset: 0)
+  }
+
   func announce() {
+    if replayGain && (padding < 0 || explicitPadding && padding < 190) && !quietErrors {
+      message("NOTE: --replay-gain may leave a small PADDING block even with --no-padding\n")
+    }
     guard verbosity == .normal else { return }
     if keepForeign {
       message(

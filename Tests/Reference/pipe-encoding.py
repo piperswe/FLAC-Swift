@@ -25,6 +25,7 @@ def check_diagnostics(programs, directory):
             data[21] &= 0xf0
             data[22:26] = bytes(4)
         (directory / (name + ".flac")).write_bytes(data)
+    (directory / "tagged.flac").write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x03abc" + original)
     cases = [
         ["-f", "tiny.wav"], ["-Vcf", "tiny.wav"], ["-sfwc", "tiny.wav"],
         ["-c", "--no-padding", *raw, "-"], ["-scw", *raw, "-"],
@@ -33,6 +34,7 @@ def check_diagnostics(programs, directory):
         ["-tw", "neither.flac"], ["-tsw", "neither.flac"], ["-tw", "no-total.flac"],
         ["-tcw", "no-md5.flac"], ["--totally-silent", "-t", "neither.flac"],
         ["-s", "--no-silent", "-t", "neither.flac"],
+        ["-t", "tagged.flac"], ["-stw", "tagged.flac"],
     ]
     for args in cases:
         results = [subprocess.run([tool, *args], cwd=directory, input=pcm, capture_output=True)
@@ -115,6 +117,36 @@ def check_channel_layouts(programs, root):
     print(f"Matched {count} WAVE speaker-mask encoding and transcoding cases.")
 
 
+def check_padding(programs, root):
+    raw = ["--force-raw-format", "--channels=1", "--bps=8", "--endian=little", "--sign=signed"]
+    count = 0
+    for samples in [1199, 1200, 1201]:
+        src = root / "padding.raw"
+        src.write_bytes(bytes(samples))
+        for options in [[], ["-P0"], ["-P-"], ["-P300"], ["--no-padding"]]:
+            encoded = []
+            for tool in programs:
+                out = root / "padding.flac"
+                subprocess.run([tool, "-sf", *raw, "--sample-rate=1", *options, "-o", out, src], check=True)
+                encoded.append(out.read_bytes())
+            if encoded[0] != encoded[1]:
+                raise ValueError(f"Duration padding differs at {samples}s, {options}")
+            count += 1
+    # ReplayGain tag space is reserved even for a small user-selected padding block.
+    for options in [[], ["-P8"], ["-P0"], ["-P300"]]:
+        encoded = []
+        for tool in programs:
+            out = root / "gain.flac"
+            run = subprocess.run([tool, "-sf", *raw, "--sample-rate=8000", "--replay-gain",
+                                  *options, "-o", out, src], capture_output=True, check=True)
+            encoded.append((out.read_bytes(), run.stderr))
+        if encoded[0] != encoded[1]:
+            raise ValueError(f"ReplayGain padding differs for {options}: "
+                             f"{[(len(data), err) for data, err in encoded]}")
+        count += 1
+    print(f"Matched {count} duration and ReplayGain padding cases.")
+
+
 def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
@@ -122,6 +154,7 @@ def main(reference, swift):
         check_diagnostics(programs, root)
         check_decode_pipes(programs, root)
         check_channel_layouts(programs, root)
+        check_padding(programs, root)
         count = 0
         for pcm in [bytes(250), bytes(16384), random.Random(1453).randbytes(18944)]:
             (root / "input.raw").write_bytes(pcm)

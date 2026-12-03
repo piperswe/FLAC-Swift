@@ -88,6 +88,13 @@ extension Command {
     return fields
   }
 
+  func paddingSize(samples: Int, rate: Int, existing: Int? = nil) -> Int? {
+    guard padding >= 0 else { return nil }
+    let size = explicitPadding ? padding : existing ?? (samples / rate < 20 * 60 ? 8192 : 65536)
+    guard size > 0 else { return nil }
+    return min(0xffffff, min(0xffffff, size) + (replayGain ? 190 : 0))
+  }
+
   func encodeStream(
     input: FileHandle, byteCount: Int?, format: PCMFormat, little: Bool, signed: Bool,
     destination: String, containerHeaderSize: Int = 0, channelMask: UInt32? = nil
@@ -102,7 +109,7 @@ extension Command {
     }
     metadata.append(.comments(vendor: "", fields: try encodingTags(mask: channelMask, channels: format.channels, fromContainer: true)))
     metadata += pictures.map(MetadataBlock.picture)
-    if padding >= 0 { metadata.append(.padding(padding)) }
+    if let size = paddingSize(samples: samples, rate: format.sampleRate) { metadata.append(.padding(size)) }
     try encodeOutput(
       format: format, metadata: metadata, sampleEstimate: samples,
       inputEstimate: UInt64(samples * frameSize) + UInt64(containerHeaderSize),
