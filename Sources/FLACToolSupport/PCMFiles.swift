@@ -33,12 +33,35 @@ public func readRaw(_ bytes: [UInt8], format: PCMFormat, little: Bool, signed: B
   guard bytes.count % (width * format.channels) == 0 else {
     throw FLACError.invalid("incomplete PCM frame")
   }
-  var samples: [Int32] = []
-  samples.reserveCapacity(bytes.count / width)
-  for i in stride(from: 0, to: bytes.count, by: width) {
-    var raw = UInt32(try integer(bytes, i, width, little: little))
-    if !signed { raw ^= 1 << (width * 8 - 1) }
-    samples.append(Int32(bitPattern: raw << (32 - width * 8)) >> (32 - format.bitsPerSample))
+  let padding = width * 8 - format.bitsPerSample
+  let samples: [Int32] = bytes.withUnsafeBytes { buffer in
+    switch width {
+    case 1:
+      let sign: UInt8 = signed ? 0 : 0x80
+      return buffer.map { Int32(Int8(bitPattern: $0 ^ sign)) >> padding }
+    case 2:
+      let sign: UInt16 = signed ? 0 : 0x8000
+      return stride(from: 0, to: bytes.count, by: 2).map { at in
+        let word = buffer.loadUnaligned(fromByteOffset: at, as: UInt16.self)
+        let value = little ? UInt16(littleEndian: word) : UInt16(bigEndian: word)
+        return Int32(Int16(bitPattern: value ^ sign)) >> padding
+      }
+    case 3:
+      let sign: UInt32 = signed ? 0 : 0x80000000
+      return stride(from: 0, to: bytes.count, by: 3).map { at in
+        let low = UInt32(buffer[at + (little ? 0 : 2)])
+        let middle = UInt32(buffer[at + 1])
+        let high = UInt32(buffer[at + (little ? 2 : 0)])
+        return Int32(bitPattern: (high << 24 | middle << 16 | low << 8) ^ sign) >> (8 + padding)
+      }
+    default:
+      let sign: UInt32 = signed ? 0 : 0x80000000
+      return stride(from: 0, to: bytes.count, by: 4).map { at in
+        let word = buffer.loadUnaligned(fromByteOffset: at, as: UInt32.self)
+        let value = little ? UInt32(littleEndian: word) : UInt32(bigEndian: word)
+        return Int32(bitPattern: value ^ sign) >> padding
+      }
+    }
   }
   return PCMAudio(format: format, samples: samples)
 }
