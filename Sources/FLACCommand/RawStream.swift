@@ -62,7 +62,7 @@ extension Command {
         try sink.write(contentsOf: Data(bytes))
       } : nil
     let encoder = try FLACEncoder(
-      format: format, options: encoderOptions(),
+      format: format, options: encoderOptions(for: format),
       container: ogg ? .ogg(serialNumber: serial) : .native, metadata: metadata,
       write: { try sink.write(contentsOf: Data($0)) }, rewriteHeader: rewrite)
     var remaining = byteCount

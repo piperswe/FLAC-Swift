@@ -9,6 +9,7 @@ struct Command {
   var pictures: [Picture] = []
   let ditherRandom = DitherRandom()
   var gainSpec: GainSpecification?
+  var lax = false
   var warningsAsErrors = false, quietErrors = false
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
@@ -112,9 +113,9 @@ struct Command {
       case "--no-warnings-as-errors": warningsAsErrors = false
       case "--totally-silent": quietErrors = true
       case "--no-silent": quietErrors = false
-      case "--silent", "-s", "--no-error-on-compression-fail", "--no-utf8-convert", "--lax",
-        "--no-lax":
-        break
+      case "--lax": lax = true
+      case "--no-lax": lax = false
+      case "--silent", "-s", "--no-error-on-compression-fail", "--no-utf8-convert": break
       case "--decode-through-errors", "-F": recover = true
       case "--limit-min-bitrate": limitMinimumBitrate = true
       case "--input-size": inputSize = try number()
@@ -166,7 +167,10 @@ struct Command {
       case "--channels": channels = try number()
       case "--bps": depth = try number()
       case "--sample-rate": rate = try number()
-      case "--blocksize", "-b": blockSize = try number()
+      case "--blocksize", "-b":
+        let size = try number()
+        guard (16...65535).contains(size) else { throw FLACError.invalid("block size") }
+        blockSize = size
       case "--threads", "-j": threads = try number()
       case "--max-lpc-order", "-l": lpc = try number()
       case "--rice-partition-order", "-r":
@@ -235,11 +239,11 @@ struct Command {
       throw FLACError.invalid("one output name for multiple files")
     }
   }
-  func encoderOptions() throws -> EncoderOptions {
+  func encoderOptions(for format: PCMFormat) throws -> EncoderOptions {
     var options = try EncoderOptions(level: level)
-    options.blockSize = blockSize ?? options.blockSize
     options.threads = threads
     options.maximumLPCOrder = lpc ?? options.maximumLPCOrder
+    options.blockSize = blockSize ?? (options.maximumLPCOrder == 0 ? 1152 : 4096)
     options.maximumPartitionOrder = partitions ?? options.maximumPartitionOrder
     options.coefficientPrecision = precision ?? options.coefficientPrecision
     options.allowVerbatim = allowVerbatim
@@ -255,6 +259,9 @@ struct Command {
     if let midSide {
       options.midSide = midSide
       options.looseMidSide = loose
+    }
+    guard lax || options.isStreamableSubset(format: format) else {
+      throw FLACError.invalid("settings exceed the FLAC Streamable Subset (use --lax)")
     }
     return options
   }
@@ -488,7 +495,7 @@ struct Command {
           } ?? (file as NSString).deletingPathExtension) + "." + ext)
     let result: [UInt8]
     if mode == .encode {
-      let options = try encoderOptions()
+      let options = try encoderOptions(for: audio.format)
       var blocks: [MetadataBlock] = []
       let sampleCount = audio.samples.count / audio.format.channels
       let cue: CueSheet?

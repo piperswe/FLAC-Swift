@@ -22,6 +22,42 @@ private final class MemoryFile {
 }
 
 final class CallbackTests: XCTestCase {
+  func testEncoderInitStatusesAndReuse() throws {
+    let encoder = try XCTUnwrap(FLAC__stream_encoder_new())
+    defer { FLAC__stream_encoder_delete(encoder) }
+    func start() -> FLAC__StreamEncoderInitStatus {
+      FLAC__stream_encoder_init_stream(
+        encoder, { _, _, _, _, _, _ in FLAC__STREAM_ENCODER_WRITE_STATUS_OK },
+        nil, nil, nil, nil)
+    }
+    XCTAssertEqual(FLAC__stream_encoder_get_blocksize(encoder), 0)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_blocksize(encoder, 16), 0)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_limit_min_bitrate(encoder, 1), 0)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_compression_level(encoder, UInt32.max), 0)
+    XCTAssertEqual(FLAC__stream_encoder_get_limit_min_bitrate(encoder), 1)
+    XCTAssertEqual(FLAC__stream_encoder_get_blocksize(encoder), 16)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_max_lpc_order(encoder, 33), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_MAX_LPC_ORDER)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_max_lpc_order(encoder, 17), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_BLOCK_SIZE_TOO_SMALL_FOR_LPC_ORDER)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_max_lpc_order(encoder, 13), 0)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_qlp_coeff_precision(encoder, 2), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_QLP_COEFF_PRECISION)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_qlp_coeff_precision(encoder, 0), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_NOT_STREAMABLE)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_streamable_subset(encoder, 0), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_OK)
+    XCTAssertEqual(FLAC__stream_encoder_set_blocksize(encoder, 64), 0)
+    XCTAssertEqual(FLAC__stream_encoder_finish(encoder), 1)
+    XCTAssertEqual(FLAC__stream_encoder_get_blocksize(encoder), 0)
+    XCTAssertEqual(FLAC__stream_encoder_get_limit_min_bitrate(encoder), 0)
+    XCTAssertEqual(FLAC__stream_encoder_get_streamable_subset(encoder), 1)
+    XCTAssertNotEqual(FLAC__stream_encoder_set_max_lpc_order(encoder, 0), 0)
+    XCTAssertEqual(start(), FLAC__STREAM_ENCODER_INIT_STATUS_OK)
+    XCTAssertEqual(FLAC__stream_encoder_get_blocksize(encoder), 1152)
+    XCTAssertEqual(FLAC__stream_encoder_finish(encoder), 1)
+  }
+
   func testPublicStreamLayers() throws {
     let count = 1237
     let original = (0..<count).map { Int32(($0 % 53) * 4) }

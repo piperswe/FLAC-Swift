@@ -68,6 +68,25 @@
       }
     }
 
+    func testStreamableSubsetAndLax() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      try Data(repeating: 7, count: 4096).write(to: work.file("in.raw"))
+      let raw = [
+        "-f", "--force-raw-format", "--endian=little", "--sign=signed", "--channels=1",
+        "--bps=16", "--sample-rate=44100", "-o", "out.flac",
+      ]
+      for flags in [
+        ["-b4609"], ["-r9"], ["-l13"], ["--sample-rate=65537"], ["--sample-rate=655360"],
+      ] {
+        try work.run("flac", raw + flags + ["in.raw"], success: false)
+        try work.run("flac", raw + ["--lax"] + flags + ["in.raw"])
+        try work.run("flac", raw + ["--lax", "--no-lax"] + flags + ["in.raw"], success: false)
+      }
+      try work.run("flac", raw + ["-b4608", "-r8", "-l12", "in.raw"])
+      try work.run("flac", raw + ["--sample-rate=96000", "-b16384", "-l32", "in.raw"])
+    }
+
     func testFractionalBlocks() throws {
       let format = try PCMFormat(sampleRate: 44100, channels: 2, bitsPerSample: 16)
       for (size, centers) in [

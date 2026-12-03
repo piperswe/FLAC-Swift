@@ -20,6 +20,7 @@ final class EncoderState {
   var onMetadata: FLAC__StreamEncoderMetadataCallback?
   var info: StreamInfo?
   var streamable = true
+  init() { options.blockSize = 0 }
   func closeFile() {
     if let file { if ownsFile { fclose(file) } else { fflush(file) } }
     file = nil
@@ -57,6 +58,8 @@ public func encoderLevel(_ p: EncoderPointer, _ level: UInt32) -> Int32 {
   guard state.codec == nil else { return 0 }
   var options = try! EncoderOptions(level: Int(min(8, level)))
   options.verify = state.options.verify
+  options.blockSize = state.options.blockSize
+  options.limitMinimumBitrate = state.options.limitMinimumBitrate
   options.threads = state.options.threads
   state.options = options
   return 1
@@ -98,12 +101,31 @@ private func startEncoder(
   guard (1...1_048_575).contains(s.rate) else {
     return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_SAMPLE_RATE
   }
+  if s.options.blockSize == 0 { s.options.blockSize = s.options.maximumLPCOrder == 0 ? 1152 : 4096 }
   guard (16...65535).contains(s.options.blockSize) else {
     return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_BLOCK_SIZE
+  }
+  guard s.options.maximumLPCOrder <= 32 else {
+    return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_MAX_LPC_ORDER
+  }
+  guard s.options.blockSize >= s.options.maximumLPCOrder else {
+    return FLAC__STREAM_ENCODER_INIT_STATUS_BLOCK_SIZE_TOO_SMALL_FOR_LPC_ORDER
+  }
+  guard s.options.coefficientPrecision == 0 || (5...15).contains(s.options.coefficientPrecision)
+  else {
+    return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_QLP_COEFF_PRECISION
   }
   do {
     let f = try PCMFormat(
       sampleRate: Int(s.rate), channels: Int(s.channels), bitsPerSample: Int(s.depth))
+    if s.streamable && !s.options.isStreamableSubset(format: f) {
+      return FLAC__STREAM_ENCODER_INIT_STATUS_NOT_STREAMABLE
+    }
+    if f.channels != 2 { s.options.midSide = false }
+    if !s.options.midSide { s.options.looseMidSide = false }
+    s.options.maximumPartitionOrder = min(15, s.options.maximumPartitionOrder)
+    s.options.minimumPartitionOrder = min(
+      s.options.minimumPartitionOrder, s.options.maximumPartitionOrder)
     s.bytes = 0
     s.samples = 0
     s.codec = try FLACEncoder(
@@ -216,7 +238,9 @@ public func encoderFinish(_ p: EncoderPointer) -> Int32 {
       defer { deleteMetadata(block) }
       callback(p, block, s.client)
     }
-    s.state = FLAC__STREAM_ENCODER_UNINITIALIZED
+    let previous = Unmanaged<EncoderState>.fromOpaque(UnsafeRawPointer(p.pointee.private_))
+    p.pointee.private_ = OpaquePointer(Unmanaged.passRetained(EncoderState()).toOpaque())
+    previous.release()
     return 1
   } catch {
     s.state = FLAC__STREAM_ENCODER_CLIENT_ERROR

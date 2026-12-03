@@ -30,6 +30,16 @@ public struct EncoderOptions: Sendable {
     looseMidSide = level == 1 || level == 4
     exhaustiveModelSearch = false
   }
+  /// Whether the format and predictor limits fit the FLAC Streamable Subset.
+  public func isStreamableSubset(format: PCMFormat) -> Bool {
+    let rate = format.sampleRate
+    return [8, 12, 16, 20, 24, 32].contains(format.bitsPerSample)
+      && rate < 655360 && (rate < 65536 || rate.isMultiple(of: 10))
+      && (16...16384).contains(blockSize) && (0...8).contains(maximumPartitionOrder)
+      && (0...32).contains(maximumLPCOrder) && maximumLPCOrder <= blockSize
+      && (rate > 48000 || (blockSize <= 4608 && maximumLPCOrder <= 12))
+  }
+
   func validate() throws {
     guard (16...65535).contains(blockSize), (0...min(blockSize, 32)).contains(maximumLPCOrder),
       (0...15).contains(maximumPartitionOrder), (0...15).contains(minimumPartitionOrder),
