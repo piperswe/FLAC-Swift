@@ -1,0 +1,24 @@
+Native/Tests/NativeTests/ReleaseDecoderTests.swift
+  s_b6d7c82804d32b::t_2e7a1530fcf5c8 20-21,54-61,63-69,71-72,74-82,92-97,128-130
+  s_b6d7c82804d32b::t_2392b0b50b60b5 62,70,73
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_64590de77985ce 8-9,42,55,110,115-116,122-123,133-135,238,254,279-282,406
+Sources/FLAC/Decoder.swift
+  s_b6d7c82804d32b::t_5e1d50403e7b35 90-96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d8d9e3d94f3e77b05c05f1c18598349ac86b6e1",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
