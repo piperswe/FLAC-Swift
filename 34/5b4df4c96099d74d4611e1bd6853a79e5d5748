@@ -1,0 +1,49 @@
+Native/Sources/CFLAC/include/StandardStreams.h
+  s_b6d7c82804d32b::t_a19fbf99d942fb 1-4
+Native/Sources/CFLAC/include/module.modulemap
+  s_b6d7c82804d32b::t_f585e2056891ba 3
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_d1571791568bf6 60,83
+Native/Sources/Exports/DecoderSettings.swift
+  s_b6d7c82804d32b::t_d2e18ca4c15e11 98,102,136,140
+Native/Sources/Exports/Encoder.swift
+  s_8fe29ba6e0fb14::t_533667ebd61394 2,18,45-46,131,134,145-160,230-231,242-247,249-257,260-287,292-296,299-301,304-340
+Native/Sources/Exports/EncoderSettings.swift
+  s_8fe29ba6e0fb14::t_d2868b62d634ef 147-159,165,189,206
+Native/Tests/NativeTests/CallbackTests.swift
+  s_8fe29ba6e0fb14::t_6e3cfd2f747ac4 12-13,17,37-38,41,43-52,72-79,81-87,89-90,93-100,105,110-116,119-121,123-124,132-141,145
+Sources/FLAC/Encoder.swift
+  s_00bb096eafb129::t_428e9064838213 121-123,293-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "345b4df4c96099d74d4611e1bd6853a79e5d5748",
+  "prompts": {},
+  "sessions": {
+    "s_00bb096eafb129": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239ed-751e-7cc3-ad76-3b07111aaaa1",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_8fe29ba6e0fb14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239f6-5c87-7ca1-95af-2d3337eadf51",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
