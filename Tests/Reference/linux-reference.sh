@@ -18,4 +18,14 @@ for level in 0 1 2 3 4 5 6 7 8; do
     src/flac/flac -s -f -"$level" --channels=2 --bps=16 --sample-rate=44100 --force-raw-format --endian=little --sign=signed --no-padding --no-seektable /work/corpus.pcm -o "/work/level-$level.flac"
 done
 (cd /work && sha256sum level-*.flac corpus.pcm > SHA256SUMS)
-make check
+# The metadata iterator tests remove write access from a file they own. Run
+# them as a regular user in a disposable copy of the configured build tree.
+if [ "$(id -u)" -eq 0 ]; then
+    check_dir=$(mktemp -d)
+    trap 'rm -rf "$check_dir"' EXIT
+    cp -a . "$check_dir/"
+    chown -R nobody "$check_dir"
+    runuser -u nobody -- env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" make -C "$check_dir" check
+else
+    make check
+fi

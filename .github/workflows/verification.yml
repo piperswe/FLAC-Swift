@@ -1,11 +1,19 @@
 name: FLAC 1.5.0 verification
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to verify
+        type: choice
+        default: both
+        options: [both, macos, linux]
 
 permissions:
   contents: read
 
 jobs:
   macos:
+    if: inputs.platform != 'linux'
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -23,6 +31,7 @@ jobs:
           path: .build/verification
           include-hidden-files: true
   linux:
+    if: inputs.platform != 'macos'
     runs-on: ubuntu-24.04
     env:
       FLAC__TEST_LEVEL: "2"
