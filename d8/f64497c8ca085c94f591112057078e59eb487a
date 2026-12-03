@@ -1,0 +1,31 @@
+Sources/FLAC/Metadata.swift
+  s_b6d7c82804d32b::t_e1e19e8b89358a 316,326-328
+Sources/FLAC/Reader.swift
+  s_b6d7c82804d32b::t_e1e19e8b89358a 1-80,83-94,97-117,120,123-139
+  s_b6d7c82804d32b::t_8209d4989376f7 81-82,95-96,118-119,121-122
+Sources/FLAC/SeekableInput.swift
+  s_b6d7c82804d32b::t_e1e19e8b89358a 1-24,28-60,66-69,72-112
+  s_b6d7c82804d32b::t_8209d4989376f7 25-27,61-65,70-71
+README.md
+  s_b6d7c82804d32b::t_8209d4989376f7 31
+Tests/FLACTests/SeekTests.swift
+  s_b6d7c82804d32b::t_8209d4989376f7 40-89
+Sources/FLAC/OggPackets.swift
+  s_b6d7c82804d32b::t_e1e19e8b89358a 10,17,27-28,39-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d8f64497c8ca085c94f591112057078e59eb487a",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
