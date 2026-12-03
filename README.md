@@ -32,7 +32,7 @@ For sequential encoding, construct `FLACEncoder` with a throwing write callback,
 
 ## C and C++ clients
 
-Build the separate package with `swift build --package-path Native -c release`. The `FLACC` shared library supplies the C ABI. The `FLACXX` archive supplies the C++ wrapper. Include the public headers under `Native/Sources/CFLAC/include` and `Native/Sources/FLACXX/include`. Link C clients with `-lFLACC` and C++ clients with `-lFLACXX -lFLACC`. The [native client check](Tests/Reference/native-clients.sh) builds and runs the release's example clients against these products.
+Build the separate package with `swift build --package-path Native -c release`. The `FLACC` shared library supplies the C ABI. The `FLACXX` archive supplies the C++ wrapper. Include the public headers under `Native/Sources/CFLAC/include` and `Native/Sources/FLACXX/include`. Link C clients with `-lFLACC` and C++ clients with `-lFLACXX -lFLACC`. SwiftPM C targets can depend on the `FLACC` product from the `Native` package. C++ targets using the wrappers should depend on both `FLACXX` and `FLACC`. The [native client check](Tests/Reference/native-clients.sh) builds and runs all four release examples in a downstream SwiftPM package and with standalone C and C++ compilers.
 
 ## Verification
 

@@ -52,6 +52,11 @@ public func encoderDelete(_ p: EncoderPointer?) {
 @_cdecl("FLAC__stream_encoder_get_state")
 public func encoderGetState(_ p: ConstEncoder) -> FLAC__StreamEncoderState { encoderState(p).state }
 
+@_cdecl("FLAC__stream_encoder_get_resolved_state_string")
+public func encoderResolvedState(_ p: ConstEncoder) -> UnsafePointer<CChar>? {
+  flacSwiftEncoderStateString(encoderGetState(p))
+}
+
 @_cdecl("FLAC__stream_encoder_set_compression_level")
 public func encoderLevel(_ p: EncoderPointer, _ level: UInt32) -> Int32 {
   let state = encoderState(p)

@@ -5,6 +5,11 @@ import Foundation
 @_cdecl("FLAC__stream_decoder_get_state")
 public func decoderGetState(_ p: ConstDecoder) -> FLAC__StreamDecoderState { decoderState(p).state }
 
+@_cdecl("FLAC__stream_decoder_get_resolved_state_string")
+public func decoderResolvedState(_ p: ConstDecoder) -> UnsafePointer<CChar>? {
+  flacSwiftDecoderStateString(decoderGetState(p))
+}
+
 @_cdecl("FLAC__stream_decoder_get_total_samples")
 public func decoderGetTotalSamples(_ p: ConstDecoder) -> UInt64 { decoderState(p).total }
 

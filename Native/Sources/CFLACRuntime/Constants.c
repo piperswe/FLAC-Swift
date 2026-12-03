@@ -293,11 +293,3 @@ FLAC_API const char * const FLAC__Metadata_ChainStatusString[] = {
 	"FLAC__METADATA_CHAIN_STATUS_READ_WRITE_MISMATCH",
 	"FLAC__METADATA_CHAIN_STATUS_WRONG_WRITE_CALL"
 };
-
-const char *FLAC__stream_encoder_get_resolved_state_string(const FLAC__StreamEncoder *encoder) {
-    return FLAC__StreamEncoderStateString[FLAC__stream_encoder_get_state(encoder)];
-}
-
-const char *FLAC__stream_decoder_get_resolved_state_string(const FLAC__StreamDecoder *decoder) {
-    return FLAC__StreamDecoderStateString[FLAC__stream_decoder_get_state(decoder)];
-}

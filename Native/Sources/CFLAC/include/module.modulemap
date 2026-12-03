@@ -1,5 +1,5 @@
 module CFLAC {
     header "FLAC/all.h"
-    header "StandardStreams.h"
+    header "SwiftBridge.h"
     export *
 }

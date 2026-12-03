@@ -11,7 +11,8 @@ let package = Package(
   dependencies: [.package(name: "Core", path: "..")],
   targets: [
     .target(name: "CFLAC"),
-    .target(name: "Exports", dependencies: ["CFLAC", .product(name: "FLAC", package: "Core")]),
+    .target(name: "CFLACRuntime", dependencies: ["CFLAC"], publicHeadersPath: "."),
+    .target(name: "Exports", dependencies: ["CFLACRuntime", "CFLAC", .product(name: "FLAC", package: "Core")]),
     .target(
       name: "FLACXX", dependencies: ["CFLAC"],
       cxxSettings: [.headerSearchPath("."), .define("HAVE_STDINT_H", to: "1")]),
