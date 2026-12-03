@@ -18,6 +18,16 @@ enum CommandError: Error, CustomStringConvertible {
   }
 }
 
+// Each logical stream in a multi-input Ogg encode receives the next serial number.
+private final class OggSerialNumbers {
+  var next = UInt32.random(in: 0...UInt32(Int32.max))
+
+  func take() -> UInt32 {
+    defer { next &+= 1 }
+    return next
+  }
+}
+
 struct Command {
   enum Mode { case encode, decode, test, analyze }
   var mode = Mode.encode
@@ -39,7 +49,8 @@ struct Command {
   var channels: Int?, depth: Int?, rate: Int?, little: Bool?, signed: Bool?
   var level = 5, blockSize: Int?, threads = 1, lpc: Int?, partitions: Int?, precision: Int?
   var exhaustive = false, midSide: Bool?, loose = false
-  var serial: UInt32 = .random(in: 0...UInt32(Int32.max)), padding = 8192, skipText: String?,
+  private let serialNumbers = OggSerialNumbers()
+  var padding = 8192, skipText: String?,
     until: String?, output: String?,
     kind: String?
   var tags: [String] = [], inputs: [String] = []
@@ -257,8 +268,8 @@ struct Command {
         minimumPartition = range.count == 2 ? Int(range[0]) : 0
       case "--qlp-coeff-precision": precision = try number()
       case "--serial-number":
-        guard let n = Int32(try value()) else { throw FLACError.invalid(name) }
-        serial = UInt32(bitPattern: n)
+        let serial = UInt32(truncatingIfNeeded: atol(try value()))
+        serialNumbers.next = serial
         decodeSerial = serial
       case "--sign":
         let v = try value()
@@ -405,6 +416,10 @@ struct Command {
       }
       return nil
     }
+  }
+
+  func nextEncodingContainer() -> FLACContainer {
+    ogg ? .ogg(serialNumber: serialNumbers.take()) : .native
   }
 
   func run(_ file: String) throws -> String? {

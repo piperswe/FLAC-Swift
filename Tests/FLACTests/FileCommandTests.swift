@@ -59,6 +59,30 @@
       }
     }
 
+    func testMultiFileOggSerialNumbersWrapAndChain() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let inputs = ["a", "b", "c"]
+      for (index, name) in inputs.enumerated() {
+        try Data(repeating: UInt8(index), count: 64).write(to: work.file(name + ".raw"))
+      }
+      for first in ["4294967295", "-1"] {
+        try work.run("flac", raw + mono + ["-fs", "--ogg", "--serial-number=" + first] + inputs.map { $0 + ".raw" })
+        var chain = Data()
+        for (index, name) in inputs.enumerated() {
+          let stream = try Data(contentsOf: work.file(name + ".oga"))
+          let serial = stream[14..<18].enumerated().reduce(UInt32(0)) {
+            $0 | (UInt32($1.element) << (8 * $1.offset))
+          }
+          XCTAssertEqual(serial, UInt32.max &+ UInt32(index))
+          chain.append(stream)
+        }
+        try chain.write(to: work.file("chain.oga"))
+        let pcm = try work.run("flac", raw + ["-cds", "--decode-chained-stream", "chain.oga"])
+        XCTAssertEqual(pcm, Data(inputs.indices.flatMap { Array(repeating: UInt8($0), count: 64) }))
+      }
+    }
+
     func testOverwriteAndOutputPrefix() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

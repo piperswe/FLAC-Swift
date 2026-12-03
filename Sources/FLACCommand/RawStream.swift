@@ -17,6 +17,7 @@ extension Command {
       }
       if warningsAsErrors { throw CommandError.reported }
     }
+    let container = nextEncodingContainer()
     var written: UInt64 = 0
     try withOutput(destination) { sink, seekable in
       let rewrite: (([UInt8]) throws -> Void)? =
@@ -27,7 +28,7 @@ extension Command {
         } : nil
       let encoder = try FLACEncoder(
         format: format, options: encoderOptions(for: format),
-        container: ogg ? .ogg(serialNumber: serial) : .native, metadata: metadata,
+        container: container, metadata: metadata,
         estimatedSamples: UInt64(sampleEstimate), write: { try sink.write(contentsOf: Data($0)) },
         rewriteHeader: rewrite)
       try feed(encoder)
