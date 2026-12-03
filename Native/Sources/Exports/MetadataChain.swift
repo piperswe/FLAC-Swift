@@ -31,21 +31,25 @@ private final class Chain {
     let delta = headerSize - size
     if let last = blocks.last, last.pointee.type == FLAC__METADATA_TYPE_PADDING {
       let n = Int(last.pointee.length) + delta
-      if n == -4 || (0...0xffffff).contains(n) { return n }
-    } else if (4...0x1000003).contains(delta) {
+      if n == -4 || n >= 0 { return n }
+    } else if delta >= 4 {
       return delta - 4
     }
     return nil
   }
   func adjust(_ use: Bool) {
-    guard let n = paddingChange(use) else { return }
-    if n == -4 {
-      deleteMetadata(blocks.removeLast())
-    } else if blocks.last?.pointee.type == FLAC__METADATA_TYPE_PADDING {
-      blocks.last?.pointee.length = UInt32(n)
-    } else if let padding = newMetadata(FLAC__METADATA_TYPE_PADDING) {
-      padding.pointee.length = UInt32(n)
-      blocks.append(padding)
+    if let n = paddingChange(use) {
+      if n == -4 {
+        deleteMetadata(blocks.removeLast())
+      } else if blocks.last?.pointee.type == FLAC__METADATA_TYPE_PADDING {
+        blocks.last?.pointee.length = UInt32(min(n, 0xffffff))
+      } else if let padding = newMetadata(FLAC__METADATA_TYPE_PADDING) {
+        padding.pointee.length = UInt32(min(n, 0xffffff))
+        blocks.append(padding)
+      }
+    }
+    for block in blocks where block.pointee.type == FLAC__METADATA_TYPE_PADDING {
+      block.pointee.length = min(block.pointee.length, 0xffffff)
     }
     updateLast()
   }
@@ -77,7 +81,7 @@ private func load(_ h: OpaquePointer, _ path: UnsafePointer<CChar>, _ ogg: Bool)
   let c = chain(h)
   let url = URL(fileURLWithPath: String(cString: path))
   do {
-    try c.load(readHeader(url))
+    try c.load(FLACMetadata(file: url))
     c.url = url
     c.ogg = ogg
     return 1
@@ -97,7 +101,20 @@ public func chainReadOgg(_ h: OpaquePointer, _ path: UnsafePointer<CChar>) -> In
 @_cdecl("FLAC__metadata_chain_check_if_tempfile_needed")
 public func chainTemp(_ h: OpaquePointer, _ use: Int32) -> Int32 {
   let c = chain(h)
-  return c.size == c.headerSize || c.paddingChange(use != 0) != nil ? 0 : 1
+  let tailSize = c.paddingChange(use != 0)
+  var bytes = 4
+  for block in c.blocks {
+    var length = Int(block.pointee.length)
+    if block.pointee.type == FLAC__METADATA_TYPE_PADDING {
+      if block == c.blocks.last, let tailSize { length = tailSize }
+      length = min(0xffffff, length)
+    }
+    bytes += 4 + length
+  }
+  if c.blocks.last?.pointee.type != FLAC__METADATA_TYPE_PADDING, let tailSize {
+    bytes += 4 + min(0xffffff, tailSize)
+  }
+  return bytes == c.headerSize ? 0 : 1
 }
 private func save(_ c: Chain, destination: URL?, padding: Bool, stats: Bool) -> Int32 {
   guard let url = c.url else {
@@ -159,10 +176,9 @@ public func mergePadding(_ h: OpaquePointer) {
   var result: [MetadataPointer] = []
   for b in c.blocks {
     if let last = result.last, last.pointee.type == FLAC__METADATA_TYPE_PADDING,
-      b.pointee.type == last.pointee.type,
-      UInt64(last.pointee.length) + 4 + UInt64(b.pointee.length) <= 0xffffff
+      b.pointee.type == last.pointee.type
     {
-      last.pointee.length += 4 + b.pointee.length
+      last.pointee.length = last.pointee.length &+ 4 &+ b.pointee.length
       deleteMetadata(b)
     } else {
       result.append(b)

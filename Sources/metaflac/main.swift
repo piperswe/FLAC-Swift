@@ -368,22 +368,8 @@ private struct Command {
           if op == "--remove-all" || selected(b, i + 1) { return nil }
           return b
         }
-      case "--merge-padding", "--sort-padding":
-        var merged: [MetadataBlock] = []
-        var size = -4
-        for block in metadata.blocks {
-          if case .padding(let n) = block {
-            size += n + 4
-          } else {
-            if op == "--merge-padding" && size >= 0 {
-              merged.append(.padding(size))
-              size = -4
-            }
-            merged.append(block)
-          }
-        }
-        if size >= 0 { merged.append(.padding(size)) }
-        metadata.blocks = merged
+      case "--merge-padding": try metadata.mergePadding()
+      case "--sort-padding": try metadata.sortPadding()
       case "--import-cuesheet-from":
         guard let value, !metadata.blocks.contains(where: { $0.type == 5 }) else {
           throw FLACError.invalid(op)
@@ -481,23 +467,8 @@ private struct Command {
           ["--add-padding", "--sort-padding", "--merge-padding"].contains($0.0)
         })
       {
-        var padding = -4
-        metadata.blocks.removeAll { block in
-          if case .padding(let n) = block {
-            padding += n + 4
-            return true
-          }
-          return false
-        }
-        if padding >= 0 { metadata.blocks.append(.padding(padding)) }
-        let delta = try metadata.audioOffset - metadata.encoded().count
-        if case .padding(let n) = metadata.blocks.last, n + delta == -4 {
-          metadata.blocks.removeLast()
-        } else if case .padding(let n) = metadata.blocks.last, (0...0xffffff).contains(n + delta) {
-          metadata.blocks[metadata.blocks.count - 1] = .padding(n + delta)
-        } else if (4...0x1000003).contains(delta) {
-          metadata.blocks.append(.padding(delta - 4))
-        }
+        try metadata.sortPadding()
+        try metadata.adjustPadding()
       }
       let date =
         preserveStats

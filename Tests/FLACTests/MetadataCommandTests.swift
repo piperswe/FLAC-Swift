@@ -4,6 +4,29 @@
   import FLAC
 
   final class MetadataCommandTests: XCTestCase {
+    func testMergedPaddingLengthLimit() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
+      let encoded = try FLACEncoder.encode([0, 1, 2], format: format)
+      var header = try FLACMetadata(encoded)
+      let frames = encoded[header.audioOffset...]
+      header.blocks = [.padding(0xffffff), .padding(10)]
+      let input = try Data(header.encoded() + frames)
+      let url = work.file("padding.flac")
+      for command in ["--merge-padding", "--sort-padding", "--set-tag=T=1"] {
+        try input.write(to: url)
+        try work.run("metaflac", [command, "padding.flac"])
+        let result = Array(try Data(contentsOf: url))
+        let metadata = try FLACMetadata(result)
+        // FLAC 1.5.0 caps padding after any adjustment for newly written comments.
+        XCTAssertEqual(
+          metadata.blocks.last, .padding(command == "--set-tag=T=1" ? 16_777_178 : 0xffffff))
+        XCTAssertEqual(metadata.blocks.filter { $0.type == 1 }.count, 1)
+        XCTAssertEqual(result[metadata.audioOffset...], frames)
+      }
+    }
+
     func testFileArgumentsAndStreamInfoEdits() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

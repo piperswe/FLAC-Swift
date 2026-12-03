@@ -229,11 +229,72 @@ public struct FLACMetadata: Sendable {
     blocks = Array(result.dropFirst())
     audioOffset = r.offset
   }
+  /// Combine adjacent padding blocks. The merged size includes their reclaimed four-byte headers.
+  public mutating func mergePadding() throws {
+    var merged: [MetadataBlock] = []
+    for block in blocks {
+      if case .padding(let right) = block {
+        guard right >= 0 else { throw FLACError.invalid("padding length") }
+        if case .padding(let left) = merged.last {
+          guard right <= Int.max - 4, left <= Int.max - 4 - right else {
+            throw FLACError.invalid("padding length")
+          }
+          merged[merged.count - 1] = .padding(left + 4 + right)
+          continue
+        }
+      }
+      merged.append(block)
+    }
+    blocks = merged
+  }
+
+  /// Move padding to the end, retaining the relative order of all other metadata.
+  public mutating func sortPadding() throws {
+    var sorted = self
+    sorted.blocks = blocks.filter { $0.type != 1 } + blocks.filter { $0.type == 1 }
+    try sorted.mergePadding()
+    blocks = sorted.blocks
+  }
+
+  /// Resize trailing padding to retain the original audio offset when possible.
+  /// Call after editing the chain and before serializing it.
+  public mutating func adjustPadding() throws {
+    var size = 42
+    for block in blocks {
+      let length: Int
+      if case .padding(let count) = block {
+        length = count
+      } else {
+        length = try block.payload().count
+      }
+      guard length >= 0, length <= Int.max - 4, size <= Int.max - length - 4 else {
+        throw FLACError.invalid("metadata length")
+      }
+      size += 4 + length
+    }
+    let delta = audioOffset - size
+    if case .padding(let count) = blocks.last {
+      let adjusted = count + delta
+      if adjusted == -4 {
+        blocks.removeLast()
+      } else if adjusted >= 0 {
+        blocks[blocks.count - 1] = .padding(adjusted)
+      }
+    } else if delta >= 4 {
+      blocks.append(.padding(delta - 4))
+    }
+  }
+
   public func encoded() throws -> [UInt8] {
     guard blocks.allSatisfy({ $0.type != 0 }) else {
       throw FLACError.invalid("duplicate STREAMINFO")
     }
-    return try encodeHeader(info: streamInfo, blocks: blocks)
+    // Merged padding may exceed a FLAC block's 24-bit length until the chain is written.
+    let writable = blocks.map { block in
+      if case .padding(let length) = block { return MetadataBlock.padding(min(length, 0xffffff)) }
+      return block
+    }
+    return try encodeHeader(info: streamInfo, blocks: writable)
   }
   static func readHeader(_ file: FileHandle) throws -> Data {
     func read(_ n: Int) throws -> Data {

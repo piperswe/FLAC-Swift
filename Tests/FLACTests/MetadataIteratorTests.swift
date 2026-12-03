@@ -13,6 +13,19 @@ final class MetadataIteratorTests: XCTestCase {
     case rate(Int)
   }
 
+  func testMetadataDeliveredAtLastHeaderByte() throws {
+    let format = try PCMFormat(sampleRate: 8000, channels: 1, bitsPerSample: 8)
+    let bytes = try FLACEncoder.encode([1], format: format, metadata: [.padding(8201)])
+    let header = try FLACMetadata(bytes)
+    let decoder = FLACDecoder { _ in }
+    try decoder.feed(Array(bytes.prefix(header.audioOffset - 1)))
+    XCTAssertNil(decoder.metadata)
+    try decoder.feed([bytes[header.audioOffset - 1]])
+    XCTAssertEqual(decoder.metadata?.blocks, header.blocks)
+    try decoder.feed(Array(bytes.dropFirst(header.audioOffset)))
+    try decoder.finish()
+  }
+
   func testReleaseLevelOneEdits() throws {
     let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
     let bytes = try FLACEncoder.encode([3, 0, -5], format: format, metadata: [.padding(1234)])

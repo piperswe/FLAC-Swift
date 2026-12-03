@@ -20,6 +20,7 @@ public final class FLACDecoder {
   private var checksum = PCMChecksum()
   private var sampleNumber: UInt64 = 0, frameNumber: UInt64 = 0
   private var retrySize = 0
+  private var metadataBlockOffset = 4
   private var headerless = false, seekingFirstFrame = false
   private var previousBlockSize: Int?
   private var ended = false
@@ -74,11 +75,26 @@ public final class FLACDecoder {
     guard final || pending.count >= retrySize else { return }
     var offset = 0
     if metadata == nil && !headerless {
-      let parsed: FLACMetadata
-      do { parsed = try FLACMetadata(pending) } catch FLACError.truncated where !final {
-        deferRetry()
-        return
+      // Metadata lengths give the exact next boundary, including the final
+      // header byte. A metadata-only reader may never provide an audio frame.
+      while true {
+        let start = metadataBlockOffset
+        guard pending.count - start >= 4 else {
+          if final { throw FLACError.truncated }
+          retrySize = start + 4
+          return
+        }
+        let length = Int(pending[start + 1]) << 16 | Int(pending[start + 2]) << 8 | Int(pending[start + 3])
+        let next = start + 4 + length
+        guard pending.count >= next else {
+          if final { throw FLACError.truncated }
+          retrySize = next
+          return
+        }
+        if pending[start] & 0x80 != 0 { break }
+        metadataBlockOffset = next
       }
+      let parsed = try FLACMetadata(pending)
       metadata = parsed
       offset = parsed.audioOffset
       try onMetadata(parsed)
@@ -177,6 +193,7 @@ public final class FLACDecoder {
       bytes,
       begin: {
         metadata = nil
+        metadataBlockOffset = 4
         recovered = false
         previousBlockSize = nil
         sampleNumber = 0

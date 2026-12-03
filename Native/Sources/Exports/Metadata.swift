@@ -381,29 +381,12 @@ public func setRaw(_ p: UnsafeMutablePointer<UInt8>?, _ length: UInt32) -> Metad
     last: p[0] & 128 != 0)
 }
 
-func readHeader(_ url: URL) throws -> FLACMetadata {
-  enum Stop: Error { case header }
-  var result: FLACMetadata?
-  let decoder = FLACDecoder(onMetadata: {
-    result = $0
-    throw Stop.header
-  }) { _ in }
-  let file = try FileHandle(forReadingFrom: url)
-  defer { try? file.close() }
-  do {
-    while let data = try file.read(upToCount: 65536), !data.isEmpty {
-      try decoder.feed(Array(data))
-    }
-  } catch Stop.header {}
-  guard let result else { throw FLACError.truncated }
-  return result
-}
 private func getBlock(
   _ path: UnsafePointer<CChar>?, _ out: UnsafeMutablePointer<MetadataPointer?>?,
   _ predicate: (MetadataBlock) -> Bool
 ) -> Int32 {
   guard let path, let out,
-    let header = try? readHeader(URL(fileURLWithPath: String(cString: path))),
+    let header = try? FLACMetadata(file: URL(fileURLWithPath: String(cString: path))),
     let index = header.blocks.firstIndex(where: predicate),
     let block = try? nativeBlock(header.blocks[index], last: index == header.blocks.count - 1)
   else { return 0 }
@@ -426,7 +409,7 @@ public func getPicture(
   _ height: UInt32,
   _ depth: UInt32, _ colors: UInt32
 ) -> Int32 {
-  guard let path, let header = try? readHeader(URL(fileURLWithPath: String(cString: path))) else {
+  guard let path, let header = try? FLACMetadata(file: URL(fileURLWithPath: String(cString: path))) else {
     return 0
   }
   let pictures = header.blocks.compactMap { b -> Picture? in

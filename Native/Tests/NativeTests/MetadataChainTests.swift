@@ -32,6 +32,31 @@ final class MetadataChainTests: XCTestCase {
     return try body(UnsafeMutableRawPointer(handle))
   }
 
+  func testOversizedMergedPadding() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
+    try FLACEncoder.encode(
+      [42], format: format, to: file, metadata: [.padding(0xffffff), .padding(10)])
+    let chain = try XCTUnwrap(FLAC__metadata_chain_new())
+    defer { FLAC__metadata_chain_delete(chain) }
+    XCTAssertEqual(FLAC__metadata_chain_read(chain, file.path), 1)
+    FLAC__metadata_chain_merge_padding(chain)
+    let it = try XCTUnwrap(FLAC__metadata_iterator_new())
+    defer { FLAC__metadata_iterator_delete(it) }
+    FLAC__metadata_iterator_init(it, chain)
+    while FLAC__metadata_iterator_next(it) != 0 {}
+    let pad = try XCTUnwrap(FLAC__metadata_iterator_get_block(it))
+    XCTAssertEqual(pad.pointee.length, 0xffffff + 14)
+    for usePadding: Int32 in [0, 1] {
+      XCTAssertEqual(FLAC__metadata_chain_check_if_tempfile_needed(chain, usePadding), 1)
+    }
+    XCTAssertEqual(FLAC__metadata_chain_write(chain, 1, 0), 1)
+    XCTAssertEqual(pad.pointee.length, 0xffffff)
+    XCTAssertEqual(FLAC__metadata_chain_check_if_tempfile_needed(chain, 1), 0)
+    XCTAssertEqual(try FLACMetadata(file: file).blocks.last, .padding(0xffffff))
+  }
+
   func testReleaseLevelTwoEdits() throws {
     for fileBased in [true, false] {
       for newFile in [true, false] {
