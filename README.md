@@ -25,7 +25,7 @@ A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata forma
 - [x] Bound memory use when streaming large PCM inputs on macOS and check encode and decode peak RSS as the input grows. [Pipe regression](Tests/Reference/pipe-encoding.py)
 - [x] Build a clean consumer first with the development Ogg revision, then with the published Ogg-Swift 0.1.0 tag. [Dependency verification](Tests/Reference/dependency.py)
 - [x] Run the combined level-zero verifier, including all nine original drivers against the Swift-built products on both desktops.
-- [ ] Pass the hosted macOS arm64 level-two release run with Ogg-Swift 0.1.0. [macOS job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318044007)
+- [ ] Pass the hosted macOS arm64 level-two release run with Ogg-Swift 0.1.0. [macOS release jobs](https://github.com/piperswe/FLAC-Swift/actions/runs/47184238196)
 - [x] Pass the full Linux x86-64 level-two release run with Ogg-Swift 0.1.0. [Linux job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318042704)
 - [x] Finish the default `Tests/Reference/verify.sh` release command with both desktop suites, the benchmark and clean downstream resolution in one run.
 
@@ -63,7 +63,7 @@ Build the separate package with `swift build --package-path Native -c release`. 
 
 The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites, and build the Swift, C and C++ libraries for all four Apple simulators. CI uses Xcode 16.4 to build at the declared deployment floors. Xcode 27 raises its minimum supported watchOS simulator deployment target to 9.0. The release verifier builds a clean downstream consumer and checks that its resolved Ogg revision matches the published version tag. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
 
-The manually dispatched [FLAC 1.5.0 verification workflow](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml) runs level two on macOS arm64 and Linux x86-64 with the versioned Ogg dependency. Each job saves its verification logs as an artifact.
+The manually dispatched [FLAC 1.5.0 verification workflow](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml) runs level two on macOS arm64 and Linux x86-64 with the versioned Ogg dependency. The macOS Swift suite and three groups of original upstream drivers run on separate runners. Each job saves its verification logs as an artifact.
 
 ## Licenses
 
