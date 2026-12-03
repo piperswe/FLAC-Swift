@@ -30,8 +30,13 @@ def verify(mode):
             version = pin["state"].get("version")
             if not version:
                 raise ValueError("The release requires a semantic version in the consumer lockfile")
-            subprocess.run(["git", "ls-remote", "--exit-code", "--tags", pin["location"],
-                            "refs/tags/" + version, "refs/tags/v" + version], check=True)
+            names = ["refs/tags/" + version, "refs/tags/v" + version]
+            listing = subprocess.check_output(["git", "ls-remote", "--exit-code", "--tags", pin["location"],
+                                               *names, *(name + "^{}" for name in names)], text=True)
+            tags = {ref: sha for sha, ref in (line.split() for line in listing.splitlines())}
+            commits = {tags.get(name + "^{}", tags[name]) for name in names if name in tags}
+            if pin["state"]["revision"] not in commits:
+                raise ValueError(f"Ogg {version} does not tag the resolved revision {pin['state']['revision']}")
         elif mode == "pinned":
             expected = next(item for item in json.loads((root / "Package.resolved").read_text())["pins"]
                             if item["identity"] == "ogg-swift")

@@ -1,6 +1,6 @@
 # FLAC for Swift
 
-A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata format, with SwiftPM products `FLAC`, `flac`, `metaflac`, `flacdiff` and `flactimer`. The native FLAC bitstream and PCM processing code lives in Swift. Ogg FLAC uses the published [Ogg-Swift repository](https://github.com/piperswe/Ogg-Swift). The manifest currently resolves an immutable revision pending a semantic version tag.
+A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata format, with SwiftPM products `FLAC`, `flac`, `metaflac`, `flacdiff` and `flactimer`. The native FLAC bitstream and PCM processing code lives in Swift. Ogg FLAC uses Ogg-Swift 0.1.x. The package lockfiles select [Ogg-Swift 0.1.0](https://github.com/piperswe/Ogg-Swift/releases/tag/0.1.0).
 
 The port is under development. See the [verification inventory](Tests/Reference/COVERAGE.md) for the upstream drivers, compatibility gaps and the distinction between tests run against Xiph's build and tests run against this package.
 
@@ -36,9 +36,9 @@ Build the separate package with `swift build --package-path Native -c release`. 
 
 ## Verification
 
-The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites, and build the Swift, C and C++ libraries for all four Apple simulators. CI uses Xcode 16.4 to build at the declared deployment floors. Xcode 27 raises its minimum supported watchOS simulator deployment target to 9.0. During development, `Tests/Reference/verify.sh --pinned-ogg` checks the consumer against the current Git revision. The release command requires a semantic version. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
+The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS with Xcode, Python 3, CMake, Git and Docker to build the pinned references, fetch the IETF vectors, run the desktop suites, and build the Swift, C and C++ libraries for all four Apple simulators. CI uses Xcode 16.4 to build at the declared deployment floors. Xcode 27 raises its minimum supported watchOS simulator deployment target to 9.0. The release verifier builds a clean downstream consumer and checks that its resolved Ogg revision matches the published version tag. Extended runs download the corpus and the Linux image and can take much longer than `swift test`. The command keeps per-check logs in `.build/verification` and exits with a failure for outstanding parity or release checks. [Desktop performance measurements](Tests/Reference/PERFORMANCE.md) give throughput and peak memory for the release tools.
 
-The manually dispatched [FLAC 1.5.0 verification workflow](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml) runs level two on macOS arm64 and Linux x86-64 with the pinned Ogg dependency. Each job saves its verification logs as an artifact.
+The manually dispatched [FLAC 1.5.0 verification workflow](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml) runs level two on macOS arm64 and Linux x86-64 with the versioned Ogg dependency. Each job saves its verification logs as an artifact.
 
 ## Licenses
 

@@ -1,12 +1,13 @@
 {
-  "originHash" : "f667e56771d1a87917c86963946fa3a7c0079ab8265a4ccc4be8ea6afd1f1337",
+  "originHash" : "17674609408733d58f989c4e69dfd2f2ddaaa9beff5336ef93ad20e89e89e06a",
   "pins" : [
     {
       "identity" : "ogg-swift",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/piperswe/Ogg-Swift.git",
       "state" : {
-        "revision" : "7b93ec378653c008db1e2834ccac40e7b03327a9"
+        "revision" : "104ae292749c9a868d1c96e0f9b37781570da970",
+        "version" : "0.1.0"
       }
     }
   ],

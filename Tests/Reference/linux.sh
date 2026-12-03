@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export FLAC_OGG_CHECK=${1:-pinned}
+export FLAC_OGG_CHECK=${1:-release}
 case "$FLAC_OGG_CHECK" in pinned|release) ;; *) echo "usage: linux.sh [pinned|release]" >&2; exit 2 ;; esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 ref="$root/.build/reference"

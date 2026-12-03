@@ -12,9 +12,7 @@ let package = Package(
     .executable(name: "flactimer", targets: ["flactimer"]),
   ],
   dependencies: [
-    .package(
-      url: "https://github.com/piperswe/Ogg-Swift.git",
-      revision: "7b93ec378653c008db1e2834ccac40e7b03327a9")
+    .package(url: "https://github.com/piperswe/Ogg-Swift.git", .upToNextMinor(from: "0.1.0"))
   ],
   targets: [
     .target(name: "FLAC", dependencies: [.product(name: "Ogg", package: "Ogg-Swift")]),
