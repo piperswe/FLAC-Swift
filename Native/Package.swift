@@ -15,7 +15,8 @@ let package = Package(
     .target(
       name: "FLACXX", dependencies: ["CFLAC"],
       cxxSettings: [.headerSearchPath("."), .define("HAVE_STDINT_H", to: "1")]),
-    .testTarget(name: "NativeTests", dependencies: ["CFLAC", "Exports"]),
+    .testTarget(
+      name: "NativeTests", dependencies: ["CFLAC", "Exports", .product(name: "FLAC", package: "Core")]),
     .target(name: "WrapperInspection", dependencies: ["FLACXX"], path: "Tests/WrapperInspection"),
     .testTarget(
       name: "WrapperTests", dependencies: ["FLACXX", "Exports", "WrapperInspection"],

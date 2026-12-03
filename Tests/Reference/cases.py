@@ -64,7 +64,7 @@ def case_sites(root, level):
                 label = re.search(r'printf\("((?:\\.|[^"\\])*)"', text)
                 if label:
                     name = label[1].strip().replace(r"\n", "").replace(r"\t", " ").strip()
-                    if name.startswith("testing ") or re.match(r"[SVPACTU]*\[[SVPACTU]\]", name):
+                    if name.startswith(("testing ", "write chain with wrong method ")) or re.match(r"(?:[SVPACTU]*\[[SVPACTU]\]|[SVPACTU]+ (?:sort|merge) padding)", name):
                         yield driver, path, line, name
                 if path.name == "format.c" and re.match(r"\s*\{\s*(?:[0-9]|\(const|\(FLAC|\x22)", text):
                     yield driver, path, line, text.strip().rstrip(",")

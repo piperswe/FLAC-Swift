@@ -57,3 +57,5 @@ src/test_libFLAC/bitreader.c	257-332	ported	PrimitivesTests/testReadCRCReset
 src/test_libFLAC/bitwriter.c	200-279	ported	PrimitivesTests/testRawWritesAndBufferGrowth
 src/test_libFLAC/bitwriter.c	280-651	ported	PrimitivesTests/testCodedFrameAndSampleNumbers
 src/test_libFLAC/bitwriter.c	652-677	ported	PrimitivesTests/testRawWritesAndBufferGrowth
+src/test_libFLAC/metadata_manip.c	1499-1967	ported	MetadataChainTests/testReleaseLevelTwoEdits
+src/test_libFLAC/metadata_manip.c	2000-2124	ported	MetadataChainTests/testReleaseLevelTwoWriteMethodErrors
