@@ -1,0 +1,21 @@
+Native/Tests/NativeTests/MetadataObjectTests.swift
+  s_b6d7c82804d32b::t_c8cc49a0a6d273 1-379
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_4f0c4b466ed2d4 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2decfb242c43081eeaf356efad1959ec019d5c87",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
