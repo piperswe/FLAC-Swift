@@ -110,6 +110,26 @@ final class ReleaseDecoderTests: XCTestCase {
     XCTAssertEqual(status, FLAC__STREAM_DECODER_INIT_STATUS_OK)
   }
 
+  func testReleaseMetadataFileDecode() throws {
+    for kind in ["plain", "extra"] {
+      for ext in ["flac", "oga"] {
+        let file = try ReleaseFixtures.file("metadata-" + kind + "." + ext)
+        let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+        defer { FLAC__stream_decoder_delete(decoder) }
+        XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, 1), 1)
+        XCTAssertEqual(FLAC__stream_decoder_set_metadata_respond_all(decoder), 1)
+        let observation = DecoderInput([])
+        try start(decoder, file: file, layer: .filename, input: observation, chained: false)
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+        XCTAssertEqual(
+          observation.blocks, try ReleaseFixtures.serialized(file, ["S", "V", "P", "C", "I"]))
+        XCTAssertEqual(observation.errors, [])
+        XCTAssertEqual(observation.samples, linkSamples)
+        XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
+      }
+    }
+  }
+
   func testMD5FinalizationWithPartialDecode() throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }

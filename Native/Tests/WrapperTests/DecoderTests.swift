@@ -193,3 +193,17 @@ final class WrapperDecoderTests: XCTestCase {
     }
   }
 }
+
+/// The original metadata_manip helper decodes the complete edited file and
+/// checks every delivered block against its corresponding in-memory object.
+func verifyMetadataFile(_ file: URL, expected: [[UInt8]], line: UInt = #line) throws {
+  let test = try DecoderLayer(file, .filename)
+  XCTAssertTrue(test.view.set_md5_checking(true), line: line)
+  XCTAssertTrue(test.view.set_metadata_respond_all(), line: line)
+  try test.open()
+  XCTAssertTrue(test.view.process_until_end_of_stream(), line: line)
+  XCTAssertEqual(test.observation.blocks, expected, line: line)
+  XCTAssertEqual(test.observation.errors, [], line: line)
+  XCTAssertEqual(test.observation.samples, 524288, line: line)
+  XCTAssertTrue(test.view.finish(), line: line)
+}

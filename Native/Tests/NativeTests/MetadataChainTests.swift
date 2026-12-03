@@ -3,6 +3,7 @@
 import CFLAC
 import FLAC
 import Foundation
+import ReleaseFixtures
 import XCTest
 
 #if canImport(Darwin)
@@ -233,12 +234,6 @@ final class MetadataChainTests: XCTestCase {
       } while true
     }
 
-    func move(_ forward: Bool, _ index: Int, _ state: String, line: UInt = #line) throws {
-      XCTAssertEqual(
-        forward ? FLAC__metadata_iterator_next(cursor) : FLAC__metadata_iterator_prev(cursor), 1,
-        line: line)
-      try check(state, index, line: line)
-    }
     func insert(_ length: UInt32, after: Bool, allowed: Bool = true, line: UInt = #line) throws {
       let pad = try XCTUnwrap(FLAC__metadata_object_new(FLAC__METADATA_TYPE_PADDING))
       pad.pointee.length = length
@@ -250,69 +245,36 @@ final class MetadataChainTests: XCTestCase {
       XCTAssertEqual(ok != 0, allowed, line: line)
     }
 
-    let info = try XCTUnwrap(FLAC__metadata_iterator_get_block(cursor))
-    info.pointee.data.stream_info.sample_rate = 32000
-    try save(false, preserve: true)
-    try check("S32000 V P1234", 0)
-    try move(true, 1, "S32000 V P1234")
-    try move(true, 2, "S32000 V P1234")
-    let applications: [(Int, Bool, String)] = [
-      (1230, false, ""), (26, false, ""), (28, false, ""), (36, false, ""),
-      (33, true, ""), (29, true, " P0"), (16, true, " P13"), (50, true, " P13"),
-      (56, true, " P7"), (67, true, ""),
-    ]
-    for (length, padding, tail) in applications {
-      let app = try XCTUnwrap(
-        length == 1230
-          ? FLAC__metadata_object_new(FLAC__METADATA_TYPE_APPLICATION)
-          : FLAC__metadata_object_clone(FLAC__metadata_iterator_get_block(cursor)))
-      app.pointee.data.application.id = (100, 117, 104, 0)
-      var data = [UInt8](repeating: 0, count: length)
-      XCTAssertEqual(FLAC__metadata_object_application_set_data(app, &data, UInt32(length), 1), 1)
-      XCTAssertEqual(FLAC__metadata_iterator_set_block(cursor, app), 1)
-      try save(padding)
-      try check("S32000 V Ad" + String(length) + tail, 2)
+    try ReleaseFixtures.exerciseChain { action in
+      switch action {
+      case .sampleRate(let rate):
+        let info = try XCTUnwrap(FLAC__metadata_iterator_get_block(cursor))
+        info.pointee.data.stream_info.sample_rate = rate
+      case .application(let length):
+        let app = try XCTUnwrap(
+          length == 1230
+            ? FLAC__metadata_object_new(FLAC__METADATA_TYPE_APPLICATION)
+            : FLAC__metadata_object_clone(FLAC__metadata_iterator_get_block(cursor)))
+        app.pointee.data.application.id = (100, 117, 104, 0)
+        var data = [UInt8](repeating: 0, count: length)
+        XCTAssertEqual(FLAC__metadata_object_application_set_data(app, &data, UInt32(length), 1), 1)
+        XCTAssertEqual(FLAC__metadata_iterator_set_block(cursor, app), 1)
+      case .move(let forward):
+        XCTAssertEqual(
+          forward ? FLAC__metadata_iterator_next(cursor) : FLAC__metadata_iterator_prev(cursor), 1)
+      case .insertPadding(let length, let after, let allowed):
+        try insert(length, after: after, allowed: allowed)
+      case .delete(let replace, let allowed):
+        XCTAssertEqual(FLAC__metadata_iterator_delete_block(cursor, replace ? 1 : 0) != 0, allowed)
+      case .mergePadding:
+        FLAC__metadata_chain_merge_padding(chain)
+        FLAC__metadata_iterator_init(cursor, chain)
+      case .sortPadding:
+        FLAC__metadata_chain_sort_padding(chain)
+        FLAC__metadata_iterator_init(cursor, chain)
+      case .write(let pad, let preserve): try save(pad, preserve: preserve)
+      case .verify(let layout, let index): try check(layout, index)
+      }
     }
-    try move(false, 1, "S32000 V Ad67")
-    try move(false, 0, "S32000 V Ad67")
-    try insert(30, after: false, allowed: false)
-    try move(true, 1, "S32000 V Ad67")
-    try insert(30, after: true)
-    try check("S32000 V P30 Ad67", 2)
-    try insert(17, after: false)
-    try check("S32000 V P17 P30 Ad67", 2)
-    try insert(0, after: false)
-    let middle = "S32000 V P0 P17 P30 Ad67"
-    try check(middle, 2)
-    for index in 3...5 { try move(true, index, middle) }
-    try insert(57, after: true)
-    try check(middle + " P57", 6)
-    try insert(99, after: false)
-    try check(middle + " P99 P57", 6)
-    FLAC__metadata_chain_merge_padding(chain)
-    FLAC__metadata_iterator_init(cursor, chain)
-    try save(true)
-    try check("S32000 V P55 Ad67 P160", 0)
-    FLAC__metadata_chain_sort_padding(chain)
-    FLAC__metadata_iterator_init(cursor, chain)
-    try save(true)
-    try check("S32000 V Ad67 P219", 0)
-    try move(true, 1, "S32000 V Ad67 P219")
-    try move(true, 2, "S32000 V Ad67 P219")
-    for (replace, state) in [
-      (1, "S32000 V P71 P219"), (0, "S32000 V P219"), (1, "S32000 V P219"), (0, "S32000 V"),
-    ] {
-      XCTAssertEqual(FLAC__metadata_iterator_delete_block(cursor, Int32(replace)), 1)
-      try check(state, 1)
-      if state != "S32000 V" { try move(true, 2, state) }
-    }
-    try move(false, 0, "S32000 V")
-    XCTAssertEqual(FLAC__metadata_iterator_delete_block(cursor, 0), 0)
-    FLAC__metadata_chain_merge_padding(chain)
-    try save(false)
-    try check("S32000 V", 0)
-    FLAC__metadata_chain_sort_padding(chain)
-    try save(false)
-    try check("S32000 V", 0)
   }
 }
