@@ -1,0 +1,29 @@
+Tests/Reference/pipe-encoding.py
+  s_b6d7c82804d32b::t_9f470f46770345 86-117,124
+Sources/FLACCommand/DecodeStream.swift
+  s_b6d7c82804d32b::t_56663007fe6af1 7
+Sources/FLACCommand/RawStream.swift
+  s_b6d7c82804d32b::t_ef775fa824c248 67-90,93,103
+Sources/FLACCommand/main.swift
+  s_b6d7c82804d32b::t_5471699976802c 459-460,618,672-675,700-704
+Sources/FLACToolSupport/PCMFiles.swift
+  s_b6d7c82804d32b::t_c4832813994c50 8,11-12,96,102,104,124,156-157,184,274
+Tests/FLACTests/ContainerCommandTests.swift
+  s_b6d7c82804d32b::t_94532063720ab5 9-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3196f6ba4a3af31c9825b8afefa93f373e358b3f",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
