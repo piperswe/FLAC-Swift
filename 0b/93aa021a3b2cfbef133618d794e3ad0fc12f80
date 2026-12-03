@@ -1,0 +1,25 @@
+Tests/FLACTests/Fixtures/pcm-generator.tsv
+  s_b6d7c82804d32b::t_ae6e3501163a8e 1-432
+Tests/FLACTests/PCMGeneratorTests.swift
+  s_b6d7c82804d32b::t_a5791a5358975f 1-64
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_a5791a5358975f 114
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_961a7cbac60cf3 13,34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0b93aa021a3b2cfbef133618d794e3ad0fc12f80",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
