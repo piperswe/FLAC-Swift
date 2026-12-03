@@ -10,52 +10,49 @@ private func makeFrame(_ pcm: [Int32], number: UInt64, format: PCMFormat, option
   let planes = (0..<channels).map { c in
     stride(from: c, to: pcm.count, by: channels).map { Int64(pcm[$0]) }
   }
+  var frameOptions = options
   func sub(_ samples: [Int64], side: Bool = false) -> EncodedSubframe {
-    EncodedSubframe(samples, width: depth + (side ? 1 : 0), streamDepth: depth, options: options)
+    EncodedSubframe(samples, width: depth + (side ? 1 : 0), streamDepth: depth, options: frameOptions)
   }
-  var assignment = channels - 1
-  var chosen: [EncodedSubframe]
-  if channels == 2 && options.midSide {
-    let left = planes[0]
-    let right = planes[1]
+  var useIndependent = true
+  var useMidSide = channels == 2 && options.midSide
+  if useMidSide && options.looseMidSide {
     var sumLR: Int64 = 0
     var sumMS: Int64 = 0
-    if options.looseMidSide {
-      for i in 1..<count {
-        let l = left[i] - left[i - 1]
-        let r = right[i] - right[i - 1]
-        sumLR += abs(l) + abs(r)
-        sumMS += abs((l + r) >> 1) + abs(l - r)
-      }
+    for i in 1..<count {
+      let l = planes[0][i] - planes[0][i - 1]
+      let r = planes[1][i] - planes[1][i - 1]
+      sumLR += abs(l) + abs(r)
+      sumMS += abs((l + r) >> 1) + abs(l - r)
     }
-    if options.looseMidSide && sumLR < sumMS {
-      chosen = [sub(left), sub(right)]
-    } else {
-      let mid = sub(zip(left, right).map { ($0 + $1) >> 1 })
-      let side = sub(zip(left, right).map(-), side: true)
-      if options.looseMidSide {
-        chosen = [mid, side]
-        assignment = 10
-      } else {
-        let l = sub(left)
-        let r = sub(right)
-        let variants = [(1, l, r), (8, l, side), (9, side, r), (10, mid, side)]
-        let best = variants.min { $0.1.cost + $0.2.cost < $1.1.cost + $1.2.cost }!
-        assignment = best.0
-        chosen = [best.1, best.2]
-      }
-    }
-  } else {
-    chosen = planes.map { sub($0) }
+    useIndependent = sumLR < sumMS
+    useMidSide = !useIndependent
   }
-  if options.limitMinimumBitrate && chosen.allSatisfy({ $0.type == 0 }) {
-    var limited = options
-    limited.allowConstant = false
-    let last = chosen.count - 1
-    let previous = chosen[last]
-    chosen[last] = EncodedSubframe(
-      previous.samples.map { $0 << previous.wasted }, width: previous.depth + previous.wasted,
-      streamDepth: depth, options: limited)
+  var assignment = channels - 1
+  var chosen: [EncodedSubframe] = []
+  if useIndependent {
+    for (channel, samples) in planes.enumerated() {
+      // libFLAC applies this restriction before scoring the remaining stereo candidates.
+      if options.limitMinimumBitrate && channel == channels - 1 && chosen.allSatisfy({ $0.type == 0 }) {
+        frameOptions.allowConstant = false
+      }
+      chosen.append(sub(samples))
+    }
+  }
+  if useMidSide {
+    let mid = sub(zip(planes[0], planes[1]).map { ($0 + $1) >> 1 })
+    let side = sub(zip(planes[0], planes[1]).map(-), side: true)
+    if useIndependent {
+      let l = chosen[0]
+      let r = chosen[1]
+      let variants = [(1, l, r), (8, l, side), (9, side, r), (10, mid, side)]
+      let best = variants.min { $0.1.cost + $0.2.cost < $1.1.cost + $1.2.cost }!
+      assignment = best.0
+      chosen = [best.1, best.2]
+    } else {
+      chosen = [mid, side]
+      assignment = 10
+    }
   }
   let sizes = [0, 192, 576, 1152, 2304, 4608, 0, 0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
   let code = sizes.firstIndex(of: count) ?? (count <= 256 ? 6 : 7)
