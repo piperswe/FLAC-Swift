@@ -75,3 +75,5 @@ Four encoder workers increased Swift throughput by 2.36× and libFLAC throughput
 The original command-line driver streams 64 GiB of 8-bit mono silence at each 36-bit boundary. Foundation retained temporary file buffers across loop iterations on macOS. On the M5 Max, verified encoding with 16,384-sample blocks reached 86 MiB peak RSS for a 64 MiB pipe and 1,106 MiB for a 1 GiB pipe. Draining the autorelease pool after each chunk reduced the peaks to 16 MiB and 22 MiB. The 1 GiB input produced byte-identical FLAC files before and after the change.
 
 The pipe verifier also measures verified encoding and decoding at 16 MiB and 256 MiB. In the regression run, peak RSS grew from 10.58 to 19.78 MiB for encoding and from 7.53 to 7.61 MiB for decoding.
+
+At the largest sample count that fits in STREAMINFO (2³⁶ − 1), the Swift encoder streamed 68,719,476,735 bytes of signed 8-bit mono silence from stdin with verification enabled and 16,384-sample blocks. Peak encoder RSS was 24.80 MiB on the M5 Max. A separate `flac -t` verified the finished file and `metaflac --show-total-samples` reported 68,719,476,735.
