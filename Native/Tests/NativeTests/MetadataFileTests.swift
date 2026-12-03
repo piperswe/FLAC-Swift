@@ -25,7 +25,7 @@ final class MetadataFileTests: XCTestCase {
     let iter = try XCTUnwrap(FLAC__metadata_simple_iterator_new())
     defer { FLAC__metadata_simple_iterator_delete(iter) }
     XCTAssertEqual(FLAC__metadata_simple_iterator_init(iter, file.path, 1, 0), 1)
-    XCTAssertEqual(FLAC__metadata_simple_iterator_get_block_offset(iter), Int64(tag.count + 4))
+    XCTAssertEqual(Int(FLAC__metadata_simple_iterator_get_block_offset(iter)), tag.count + 4)
     let chain = try XCTUnwrap(FLAC__metadata_chain_new())
     defer { FLAC__metadata_chain_delete(chain) }
     XCTAssertEqual(FLAC__metadata_chain_read(chain, file.path), 1)
