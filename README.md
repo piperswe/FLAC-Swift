@@ -25,7 +25,7 @@ A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata forma
 - [x] Build a clean consumer first with the development Ogg revision, then with the published Ogg-Swift 0.1.0 tag. [Dependency verification](Tests/Reference/dependency.py)
 - [x] Run the combined level-zero verifier, including all nine original drivers against the Swift-built products on both desktops.
 - [ ] Pass the full macOS arm64 level-two release run with Ogg-Swift 0.1.0. [macOS job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318044007)
-- [ ] Pass the full Linux x86-64 level-two release run with Ogg-Swift 0.1.0. [Linux job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318042704)
+- [x] Pass the full Linux x86-64 level-two release run with Ogg-Swift 0.1.0. [Linux job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318042704)
 - [ ] Finish the default `Tests/Reference/verify.sh` release command with both desktop suites, the benchmark and clean downstream resolution in one run.
 
 ## Build and use
