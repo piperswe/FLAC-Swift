@@ -175,7 +175,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       s.expectedMD5 = nil
       s.sample = pcm.firstSampleNumber
     }
-    s.position += UInt64(pcm.encodedByteCount)
+    if let offset = pcm.encodedByteOffset { s.position = offset + UInt64(pcm.encodedByteCount) }
     var start = 0
     if let target = s.seekTarget {
       if target >= s.sample + UInt64(pcm.sampleCount) {
@@ -232,10 +232,21 @@ private func process(
         if linkOnly || single { return 1 }
         _ = decoderFinishLink(p)
       }
-      if metadataOnly && s.state == FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC { return 1 }
+      if metadataOnly && (s.state == FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC || s.state == FLAC__STREAM_DECODER_READ_FRAME) {
+        return 1
+      }
       guard let event = try nextEvent(p) else {
         if s.chained && !s.linkLengths.isEmpty { s.indexedLengths = s.linkLengths }
         s.state = FLAC__STREAM_DECODER_END_OF_STREAM
+        return 1
+      }
+      if metadataOnly, case .frame(let pcm) = event {
+        // A headerless stream ends the metadata phase just after its first sync word.
+        s.events.insert(event, at: 0)
+        s.sample = pcm.firstSampleNumber
+        s.expectedMD5 = nil
+        s.position = (pcm.encodedByteOffset ?? s.position) + 2
+        s.state = FLAC__STREAM_DECODER_READ_FRAME
         return 1
       }
       try dispatch(event, p, skip: skip)
@@ -371,7 +382,7 @@ public func decoderFlush(_ p: DecoderPointer) -> Int32 {
   for event in s.events {
     if case .frame(let pcm) = event {
       s.sample += UInt64(pcm.sampleCount)
-      s.position += UInt64(pcm.encodedByteCount)
+      if let offset = pcm.encodedByteOffset { s.position = offset + UInt64(pcm.encodedByteCount) }
     }
   }
   s.events.removeAll()

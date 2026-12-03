@@ -61,6 +61,12 @@ int main(int argc, char **argv)
         != FLAC__STREAM_DECODER_INIT_STATUS_OK)
         result.failed = 1;
     else {
+        int metadata = FLAC__stream_decoder_process_until_end_of_metadata(decoder);
+        FLAC__uint64 position = 0;
+        uint32_t phase[] = { UINT32_MAX - 2, metadata, FLAC__stream_decoder_get_state(decoder),
+            FLAC__stream_decoder_get_decode_position(decoder, &position) };
+        if (fwrite(phase, sizeof(phase), 1, stdout) != 1 || fwrite(&position, sizeof(position), 1, stdout) != 1)
+            result.failed = 1;
         int processed = FLAC__stream_decoder_process_until_end_of_stream(decoder);
         int state = FLAC__stream_decoder_get_state(decoder);
         int finished = FLAC__stream_decoder_finish(decoder);

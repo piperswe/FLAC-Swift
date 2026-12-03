@@ -16,6 +16,8 @@ public struct PCMFrame: Sendable, Equatable {
   public let samples: [Int32]
   public let channelAssignment: Int
   public let encodedByteCount: Int
+  /// Offset from the start of the native FLAC link. Synthesized silence has no encoded offset.
+  public internal(set) var encodedByteOffset: UInt64? = nil
   /// Sample number reported by the frame header, estimated by libFLAC rules for headerless input.
   public internal(set) var firstSampleNumber: UInt64 = 0
   public internal(set) var subframes: [FLACSubframe] = []

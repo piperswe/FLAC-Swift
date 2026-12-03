@@ -78,10 +78,17 @@ final class StreamingTests: XCTestCase {
     input[head + frames[0].encodedByteCount + frames[1].encodedByteCount - 1] ^= 1
     var issues: [FLACDecoder.RecoveryIssue] = []
     var output: [Int32] = []
-    let decoder = FLACDecoder(recoverErrors: true, onRecovery: { issues.append($0) }) { output += $0.samples }
+    var offsets: [UInt64?] = []
+    let decoder = FLACDecoder(recoverErrors: true, onRecovery: { issues.append($0) }) {
+      offsets.append($0.encodedByteOffset)
+      output += $0.samples
+    }
     for byte in input { try decoder.feed([byte]) }
     try decoder.finish()
     XCTAssertEqual(issues, [.frameChecksum, .lostSync])
+    var expectedOffsets = frames.map(\.encodedByteOffset)
+    expectedOffsets[1] = nil
+    XCTAssertEqual(offsets, expectedOffsets)
     XCTAssertEqual(output, Array(samples[..<16]) + Array(repeating: 0, count: 16) + Array(samples[32...]))
 
     let abort = FLACDecoder(recoverErrors: true, onRecovery: { _ in throw Failure.injected }) { _ in }
