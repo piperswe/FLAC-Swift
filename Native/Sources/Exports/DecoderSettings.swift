@@ -95,11 +95,11 @@ public func decoderNativePath(
   _ meta: FLAC__StreamDecoderMetadataCallback?, _ onError: FLAC__StreamDecoderErrorCallback?,
   _ client: UnsafeMutableRawPointer?
 ) -> FLAC__StreamDecoderInitStatus {
-  guard let path, let file = fopen(path, "rb") else {
+  guard let file = path.map({ fopen($0, "rb") }) ?? flacSwiftStandardInput() else {
     return FLAC__STREAM_DECODER_INIT_STATUS_ERROR_OPENING_FILE
   }
   let status = startDecoder(p, file, nil, nil, write, meta, onError, client)
-  if status != FLAC__STREAM_DECODER_INIT_STATUS_OK { fclose(file) }
+  if status != FLAC__STREAM_DECODER_INIT_STATUS_OK && path != nil { fclose(file) }
   return status
 }
 @_cdecl("FLAC__stream_decoder_init_FILE")
@@ -133,11 +133,11 @@ public func decoderOggPath(
   _ client: UnsafeMutableRawPointer?
 ) -> FLAC__StreamDecoderInitStatus {
   decoderState(p).ogg = true
-  guard let path, let file = fopen(path, "rb") else {
+  guard let file = path.map({ fopen($0, "rb") }) ?? flacSwiftStandardInput() else {
     return FLAC__STREAM_DECODER_INIT_STATUS_ERROR_OPENING_FILE
   }
   let status = startDecoder(p, file, nil, nil, write, meta, onError, client)
-  if status != FLAC__STREAM_DECODER_INIT_STATUS_OK { fclose(file) }
+  if status != FLAC__STREAM_DECODER_INIT_STATUS_OK && path != nil { fclose(file) }
   return status
 }
 @_cdecl("FLAC__stream_decoder_init_ogg_FILE")

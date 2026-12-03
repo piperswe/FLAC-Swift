@@ -144,15 +144,25 @@ public func getMaxResidualPartitionOrder(_ p: ConstEncoder) -> UInt32 {
   UInt32(encoderState(p).options.maximumPartitionOrder)
 }
 
+private func encoderPath(
+  _ p: EncoderPointer, _ path: UnsafePointer<CChar>?, _ ogg: Bool,
+  _ callback: FLAC__StreamEncoderProgressCallback?, _ client: UnsafeMutableRawPointer?
+) -> FLAC__StreamEncoderInitStatus {
+  let state = encoderState(p)
+  guard state.codec == nil else { return FLAC__STREAM_ENCODER_INIT_STATUS_ALREADY_INITIALIZED }
+  let file = path.map { fopen($0, "w+b") } ?? flacSwiftStandardOutput()
+  guard let file else {
+    state.state = FLAC__STREAM_ENCODER_IO_ERROR
+    return FLAC__STREAM_ENCODER_INIT_STATUS_ENCODER_ERROR
+  }
+  return initEncoderFile(p, file, path != nil, ogg, callback, client)
+}
 @_cdecl("FLAC__stream_encoder_init_file")
 public func initNativePath(
   _ p: EncoderPointer, _ path: UnsafePointer<CChar>?,
   _ callback: FLAC__StreamEncoderProgressCallback?, _ client: UnsafeMutableRawPointer?
 ) -> FLAC__StreamEncoderInitStatus {
-  guard let path, let file = fopen(path, "w+b") else {
-    return FLAC__STREAM_ENCODER_INIT_STATUS_ENCODER_ERROR
-  }
-  return initEncoderFile(p, file, true, false, callback, client)
+  return encoderPath(p, path, false, callback, client)
 }
 @_cdecl("FLAC__stream_encoder_init_FILE")
 public func initNativeFILE(
@@ -176,10 +186,7 @@ public func initOggPath(
   _ p: EncoderPointer, _ path: UnsafePointer<CChar>?,
   _ callback: FLAC__StreamEncoderProgressCallback?, _ client: UnsafeMutableRawPointer?
 ) -> FLAC__StreamEncoderInitStatus {
-  guard let path, let file = fopen(path, "w+b") else {
-    return FLAC__STREAM_ENCODER_INIT_STATUS_ENCODER_ERROR
-  }
-  return initEncoderFile(p, file, true, true, callback, client)
+  return encoderPath(p, path, true, callback, client)
 }
 @_cdecl("FLAC__stream_encoder_init_ogg_FILE")
 public func initOggFILE(
@@ -196,7 +203,7 @@ public func initOggStream(
   _ tell: FLAC__StreamEncoderTellCallback?, _ meta: FLAC__StreamEncoderMetadataCallback?,
   _ client: UnsafeMutableRawPointer?
 ) -> FLAC__StreamEncoderInitStatus {
-  return initEncoderCallbacks(p, true, write, seek, tell, meta, client)
+  return initEncoderCallbacks(p, true, write, seek, tell, meta, client, read: read)
 }
 
 @_cdecl("FLAC__stream_encoder_set_num_threads")

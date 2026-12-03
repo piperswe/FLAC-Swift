@@ -118,6 +118,9 @@ public final class FLACEncoder {
   private let container: FLACContainer
   private var blocks: [MetadataBlock]
   private let estimate: UInt64
+  /// Frame being emitted to the write callback. Header writes have zero samples.
+  @_spi(Native) public private(set) var writingFrame: UInt32 = 0
+  @_spi(Native) public private(set) var writingSamples: UInt32 = 0
   public private(set) var finalStreamInfo: StreamInfo?
   private var frameOffset: UInt64 = 0
   private var nextSeekPoint = 0
@@ -287,6 +290,8 @@ public final class FLACEncoder {
         }
         if updated { blocks[seekBlock] = .seekTable(points) }
       }
+      writingFrame = UInt32(number)
+      writingSamples = UInt32(frameSamples)
       frameOffset += UInt64(bytes.count)
       total += UInt64(frameSamples)
       number += 1

@@ -1,4 +1,5 @@
 module CFLAC {
     header "FLAC/all.h"
+    header "StandardStreams.h"
     export *
 }

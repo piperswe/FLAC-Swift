@@ -1,5 +1,5 @@
 import CFLAC
-import FLAC
+@_spi(Native) import FLAC
 import Foundation
 
 public typealias EncoderPointer = UnsafeMutablePointer<FLAC__StreamEncoder>
@@ -15,7 +15,7 @@ final class EncoderState {
   var file: UnsafeMutablePointer<FILE>?
   var ownsFile = false
   var client: UnsafeMutableRawPointer?
-  var bytes: UInt64 = 0, samples: UInt64 = 0, frame: UInt32 = 0
+  var bytes: UInt64 = 0, samples: UInt64 = 0
   var progress: FLAC__StreamEncoderProgressCallback?
   var onMetadata: FLAC__StreamEncoderMetadataCallback?
   var info: StreamInfo?
@@ -42,7 +42,8 @@ public func encoderNew() -> EncoderPointer {
 public func encoderDelete(_ p: EncoderPointer?) {
   guard let p else { return }
   let state = encoderState(p)
-  if state.codec != nil { _ = encoderFinish(p) }
+  state.codec = nil
+  state.closeFile()
   Unmanaged<EncoderState>.fromOpaque(UnsafeRawPointer(p.pointee.private_)).release()
   p.deinitialize(count: 1)
   p.deallocate()
@@ -105,7 +106,6 @@ private func startEncoder(
       sampleRate: Int(s.rate), channels: Int(s.channels), bitsPerSample: Int(s.depth))
     s.bytes = 0
     s.samples = 0
-    s.frame = 0
     s.codec = try FLACEncoder(
       format: f, options: s.options, container: ogg ? .ogg(serialNumber: s.serial) : .native,
       metadata: s.metadata, estimatedSamples: s.estimate,
@@ -124,15 +124,14 @@ func initEncoderFile(
 ) -> FLAC__StreamEncoderInitStatus {
   let state = encoderState(p)
   guard state.codec == nil else {
-    if owns { fclose(f) }
     return FLAC__STREAM_ENCODER_INIT_STATUS_ALREADY_INITIALIZED
   }
   state.onMetadata = nil
   state.file = f
-  state.ownsFile = owns
+  state.ownsFile = owns && f != flacSwiftStandardOutput()
   state.progress = callback
   state.client = client
-  let offset = ftello(f)
+  let offset = f == flacSwiftStandardOutput() ? -1 : ftello(f)
   func write(_ bytes: [UInt8]) throws {
     guard bytes.withUnsafeBytes({ fwrite($0.baseAddress, 1, $0.count, f) }) == bytes.count else {
       throw FLACError.invalid("file write")
@@ -143,6 +142,22 @@ func initEncoderFile(
     write: { [unowned state] bytes in
       try write(bytes)
       state.bytes += UInt64(bytes.count)
+      if let codec = state.codec, codec.writingSamples > 0 {
+        let granule: UInt64
+        if ogg {
+          granule = bytes.withUnsafeBytes {
+            UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: 6, as: UInt64.self))
+          }
+          guard granule != .max else { return }
+        } else {
+          granule = state.samples + UInt64(codec.writingSamples)
+        }
+        state.samples = granule
+        let block = UInt64(state.options.blockSize)
+        let estimate = state.estimate / block + (state.estimate % block == 0 ? 0 : 1)
+        state.progress?(
+          p, state.bytes, granule, codec.writingFrame + 1, UInt32(clamping: estimate), state.client)
+      }
     },
     rewrite: offset < 0
       ? nil
@@ -164,11 +179,6 @@ public func encoderProcess(_ p: EncoderPointer, _ input: UnsafePointer<Int32>?, 
   do {
     try codec.feed(
       interleaved: Array(UnsafeBufferPointer(start: input, count: Int(count) * Int(s.channels))))
-    s.samples += UInt64(count)
-    s.frame = UInt32(truncatingIfNeeded: s.samples / UInt64(s.options.blockSize))
-    s.progress?(
-      p, s.bytes, s.samples, s.frame, UInt32(clamping: s.estimate / UInt64(s.options.blockSize)),
-      s.client)
     return 1
   } catch {
     s.state = FLAC__STREAM_ENCODER_CLIENT_ERROR
@@ -217,7 +227,8 @@ public func encoderFinish(_ p: EncoderPointer) -> Int32 {
 func initEncoderCallbacks(
   _ p: EncoderPointer, _ ogg: Bool, _ callback: FLAC__StreamEncoderWriteCallback?,
   _ seek: FLAC__StreamEncoderSeekCallback?, _ tell: FLAC__StreamEncoderTellCallback?,
-  _ onMetadata: FLAC__StreamEncoderMetadataCallback?, _ client: UnsafeMutableRawPointer?
+  _ onMetadata: FLAC__StreamEncoderMetadataCallback?, _ client: UnsafeMutableRawPointer?,
+  read: FLAC__StreamEncoderReadCallback? = nil
 ) -> FLAC__StreamEncoderInitStatus {
   guard let callback, seek == nil || tell != nil else {
     return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_CALLBACKS
@@ -228,39 +239,105 @@ func initEncoderCallbacks(
   s.onMetadata = onMetadata
   var initial: UInt64 = 0
   let seekable = seek != nil && tell?(p, &initial, client) == FLAC__STREAM_ENCODER_TELL_STATUS_OK
+  var originalHeader: [UInt8] = []
+  func pageBounds(_ bytes: [UInt8], at start: Int) -> (body: Int, end: Int) {
+    let segments = start + 27
+    let body = segments + Int(bytes[start + 26])
+    return (body, body + bytes[segments..<body].reduce(0) { $0 + Int($1) })
+  }
   func send(_ bytes: [UInt8], rewriting: Bool) throws {
-    var samples: UInt32 = 0
-    if !rewriting && bytes.starts(with: [255, 248]) {
-      let code = bytes[2] >> 4
-      var index = 4
-      let leading = (~bytes[index]).leadingZeroBitCount
-      index += max(1, leading)
-      if code == 6 {
-        samples = UInt32(bytes[index]) + 1
-      } else if code == 7 {
-        samples = (UInt32(bytes[index]) << 8 | UInt32(bytes[index + 1])) + 1
-      } else {
-        samples =
-          [0, 192, 576, 1152, 2304, 4608, 0, 0, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768][
-            Int(code)]
+    let frame = rewriting ? 0 : s.codec?.writingFrame ?? 0
+    func chunk(_ range: Range<Int>, samples: UInt32 = 0) throws {
+      let status = bytes.withUnsafeBufferPointer { buffer in
+        callback(
+          p, buffer.baseAddress?.advanced(by: range.lowerBound), range.count, samples, frame, client
+        )
+      }
+      guard status == FLAC__STREAM_ENCODER_WRITE_STATUS_OK else {
+        throw FLACError.invalid("write callback")
       }
     }
-    let status = bytes.withUnsafeBufferPointer {
-      callback(p, $0.baseAddress, $0.count, samples, s.frame, client)
-    }
-    guard status == FLAC__STREAM_ENCODER_WRITE_STATUS_OK else {
-      throw FLACError.invalid("write callback")
+    if ogg {
+      // libFLAC calls the client once for the header and once for the body of each page.
+      var start = 0
+      while start < bytes.count {
+        let (body, end) = pageBounds(bytes, at: start)
+        let granule = bytes.withUnsafeBytes {
+          UInt64(littleEndian: $0.loadUnaligned(fromByteOffset: start + 6, as: UInt64.self))
+        }
+        var samples: UInt32 = 0
+        if !rewriting && granule != .max {
+          samples = UInt32(truncatingIfNeeded: granule - s.samples)
+          s.samples = granule
+        }
+        try chunk(start..<body)
+        try chunk(body..<end, samples: samples)
+        start = end
+      }
+    } else if bytes.starts(with: [102, 76, 97, 67]) {
+      try chunk(0..<4)
+      var start = 4
+      while start < bytes.count {
+        let size = Int(bytes[start + 1]) << 16 | Int(bytes[start + 2]) << 8 | Int(bytes[start + 3])
+        let end = start + 4 + size
+        try chunk(start..<end)
+        start = end
+      }
+    } else {
+      try chunk(bytes.indices, samples: rewriting ? 0 : s.codec?.writingSamples ?? 0)
     }
     if !rewriting { s.bytes += UInt64(bytes.count) }
   }
   return startEncoder(
-    p, ogg: ogg, write: { try send($0, rewriting: false) },
+    p, ogg: ogg,
+    write: { bytes in
+      if ogg && seekable && s.codec == nil { originalHeader = bytes }
+      try send(bytes, rewriting: false)
+    },
     rewrite: seekable
       ? { bytes in
-        guard seek?(p, initial, client) == FLAC__STREAM_ENCODER_SEEK_STATUS_OK else {
+        let result = seek?(p, initial, client)
+        if result == FLAC__STREAM_ENCODER_SEEK_STATUS_UNSUPPORTED { return }
+        guard result == FLAC__STREAM_ENCODER_SEEK_STATUS_OK else {
           throw FLACError.invalid("seek callback")
         }
-        try send(bytes, rewriting: true)
+        if ogg {
+          guard let read else { return }
+          var start = 0
+          while start < bytes.count {
+            let end = pageBounds(bytes, at: start).end
+            defer { start = end }
+            guard !originalHeader[start..<end].elementsEqual(bytes[start..<end]) else { continue }
+            let position = initial + UInt64(start)
+            guard seek?(p, position, client) == FLAC__STREAM_ENCODER_SEEK_STATUS_OK else {
+              throw FLACError.invalid("seek callback")
+            }
+            var page = [UInt8](repeating: 0, count: end - start)
+            var offset = 0
+            while offset < page.count {
+              var count = page.count - offset
+              let status = page.withUnsafeMutableBufferPointer {
+                read(p, $0.baseAddress!.advanced(by: offset), &count, client)
+              }
+              if status == FLAC__STREAM_ENCODER_READ_STATUS_UNSUPPORTED { return }
+              guard
+                status == FLAC__STREAM_ENCODER_READ_STATUS_CONTINUE
+                  || status == FLAC__STREAM_ENCODER_READ_STATUS_END_OF_STREAM,
+                count > 0, count <= page.count - offset
+              else { throw FLACError.invalid("Ogg read callback") }
+              offset += count
+            }
+            guard page.elementsEqual(originalHeader[start..<end]) else {
+              throw FLACError.invalid("Ogg header changed")
+            }
+            guard seek?(p, position, client) == FLAC__STREAM_ENCODER_SEEK_STATUS_OK else {
+              throw FLACError.invalid("seek callback")
+            }
+            try send(Array(bytes[start..<end]), rewriting: true)
+          }
+        } else {
+          try send(bytes, rewriting: true)
+        }
         guard seek?(p, initial + s.bytes, client) == FLAC__STREAM_ENCODER_SEEK_STATUS_OK else {
           throw FLACError.invalid("seek callback")
         }

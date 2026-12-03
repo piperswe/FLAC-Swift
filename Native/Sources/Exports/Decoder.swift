@@ -57,7 +57,7 @@ final class DecoderState {
     ) { [unowned self] frame in self.events.append(.frame(frame)) }
     state = FLAC__STREAM_DECODER_SEARCH_FOR_METADATA
   }
-  deinit { if let file { fclose(file) } }
+  deinit { if let file, file != flacSwiftStandardInput() { fclose(file) } }
 }
 func decoderState(_ p: ConstDecoder) -> DecoderState {
   Unmanaged<DecoderState>.fromOpaque(UnsafeRawPointer(p.pointee.private_)).takeUnretainedValue()
@@ -80,7 +80,7 @@ public func decoderDelete(_ p: DecoderPointer?) {
 public func decoderFinish(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   if let f = s.file {
-    fclose(f)
+    if f != flacSwiftStandardInput() { fclose(f) }
     s.file = nil
   }
   s.stream = nil
