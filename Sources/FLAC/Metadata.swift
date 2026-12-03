@@ -313,7 +313,7 @@ public struct FLACMetadata: Sendable {
     return try encodeHeader(info: streamInfo, blocks: writable)
   }
   static func readHeader(_ file: FileHandle) throws -> Data {
-    func read(_ n: Int) throws -> Data {
+    try readHeader { n in
       var data = Data()
       while data.count < n {
         guard let chunk = try file.read(upToCount: n - data.count), !chunk.isEmpty else {
@@ -323,6 +323,9 @@ public struct FLACMetadata: Sendable {
       }
       return data
     }
+  }
+
+  static func readHeader(_ read: (Int) throws -> Data) throws -> Data {
     var header = try read(4)
     guard header.elementsEqual("fLaC".utf8) else { throw FLACError.invalid("native FLAC marker") }
     while true {

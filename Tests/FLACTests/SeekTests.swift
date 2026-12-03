@@ -37,6 +37,56 @@ final class SeekTests: XCTestCase {
     return output
   }
 
+  func testPositionedReadsAcrossContinuedFrames() throws {
+    let format = try PCMFormat(sampleRate: 96000, channels: 2, bitsPerSample: 32)
+    var options = try EncoderOptions(level: 0)
+    options.blockSize = 16384
+    var state: UInt64 = 7
+    let samples = (0..<(5 * options.blockSize * 2 + 6)).map { _ -> Int32 in
+      state = state &* 6_364_136_223_846_793_005 &+ 1
+      return Int32(truncatingIfNeeded: state >> 32)
+    }
+    let target = 3 * options.blockSize
+    let points = [SeekPoint(sample: UInt64(target), offset: 0, samples: 0)]
+    for container in [FLACContainer.native, .ogg(serialNumber: 17)] {
+      let bytes = try FLACEncoder.encode(
+        samples, format: format, options: options,
+        container: container, metadata: [.seekTable(points)])
+      var high: UInt64 = 0
+      var low = UInt64.max
+      var fail = false
+      let reader = try FLACReader(length: UInt64(bytes.count)) { offset, requested in
+        if fail { throw CocoaError(.fileReadUnknown) }
+        let at = Int(offset)
+        let n = min(requested, 1 + at % 131)
+        high = max(high, offset + UInt64(n))
+        low = min(low, offset)
+        return Array(bytes[at..<(at + n)])
+      }
+      if container == .native { XCTAssertEqual(high, UInt64(reader.metadata.audioOffset)) }
+      low = .max
+      XCTAssertEqual(
+        try reader.read(from: UInt64(target), count: 19),
+        Array(samples[target * 2..<(target + 19) * 2]))
+      XCTAssertGreaterThan(low, UInt64(reader.metadata.audioOffset))
+      fail = true
+      XCTAssertThrowsError(try reader.read(from: UInt64(target), count: 1)) {
+        XCTAssertEqual(($0 as NSError).code, CocoaError.fileReadUnknown.rawValue)
+      }
+      fail = false
+      XCTAssertEqual(
+        try reader.read(from: UInt64(samples.count / 2 - 2), count: 4), Array(samples.suffix(4)))
+      let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: file) }
+      try Data(bytes).write(to: file)
+      XCTAssertEqual(
+        try FLACReader(file: file).read(from: UInt64(target), count: 19),
+        Array(samples[target * 2..<(target + 19) * 2]))
+    }
+    XCTAssertThrowsError(try FLACReader(length: 4) { _, _ in [] })
+    XCTAssertThrowsError(try FLACReader(length: 4) { _, _ in Array(repeating: 0, count: 5) })
+  }
+
   func testReleaseSeekMatrix() throws {
     let extended = Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? -1
     var state: UInt64 = 4321

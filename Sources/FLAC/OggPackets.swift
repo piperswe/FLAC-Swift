@@ -7,13 +7,14 @@ final class OggFLACPackets {
   private let followLinks: Bool
   private let serial: UInt32?
   private var links = 0
+  private var physicalOffset: UInt64 = 0
   private var pendingBytes = 0
 
   init(serial: UInt32? = nil, followLinks: Bool = true) { self.serial = serial; self.followLinks = followLinks }
 
   func feed(
     _ bytes: [UInt8], begin: () throws -> Void, packet: ([UInt8]) throws -> Void,
-    pageEnd: (Int64, Bool) throws -> Void
+    bodySpan: ((UInt64, Int) -> Void)? = nil, pageEnd: (Int64, Bool) throws -> Void
   ) throws {
     if !followLinks && links > 0 { return }
     guard sync.append(bytes) else { throw FLACError.invalid("Ogg input") }
@@ -23,6 +24,8 @@ final class OggFLACPackets {
       case .needMoreData: return
       case .lostSync: throw FLACError.invalid("Ogg synchronization or checksum")
       case .page(let page):
+        let bodyOffset = physicalOffset + UInt64(page.header.count)
+        physicalOffset = bodyOffset + UInt64(page.body.count)
         pendingBytes -= page.header.count + page.body.count
         if let stream, stream.serialNumber != page.serialNumber { continue }
         if page.isBeginning {
@@ -33,6 +36,11 @@ final class OggFLACPackets {
           try begin()
         }
         guard let stream else { continue }
+        if let bodySpan {
+          let prefix = page.isBeginning ? 9 : 0
+          guard page.body.count >= prefix else { throw FLACError.invalid("Ogg FLAC mapping") }
+          bodySpan(bodyOffset + UInt64(prefix), page.body.count - prefix)
+        }
         guard stream.submit(page) else { throw FLACError.invalid("Ogg page") }
         packets: while true {
           switch stream.nextPacket() {
