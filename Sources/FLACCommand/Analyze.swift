@@ -14,12 +14,14 @@ extension Command {
       : output
         ?? (path == "-"
           ? "-" : (outputPrefix.map { $0 + (stem as NSString).lastPathComponent } ?? stem) + ".ana")
+    var total = ResidualHistogram()
     var number = 0
     var offset = 0
     var isOgg = false
     try withOutput(dest) { sink, _ in
       let decoder = FLACDecoder(
-        inspectSubframes: true, serialNumber: decodeSerial, followLinks: followLinks, onMetadata: { offset = $0.audioOffset }
+        inspectSubframes: true, serialNumber: decodeSerial, followLinks: followLinks,
+        onMetadata: { offset = $0.audioOffset }
       ) { frame in
         let assignment = ["INDEPENDENT", "LEFT_SIDE", "RIGHT_SIDE", "MID_SIDE"][
           max(0, frame.channelAssignment - 7)]
@@ -48,6 +50,12 @@ extension Command {
                 ? "ESCAPE, raw_bits=\(sub.rawBits[i])" : String(param)
               text += "\t\tparameter[\(i)]=\(value)\n"
             }
+            if residualPlot {
+              var histogram = ResidualHistogram()
+              for sample in sub.residual { histogram.add(sample) }
+              total.merge(histogram)
+              try histogram.write(to: String(format: "f%06d.s%d.gp", number, i))
+            }
             if residualText {
               for (i, sample) in sub.residual.enumerated() {
                 text += "\t\tresidual[\(i)]=\(sample)\n"
@@ -68,6 +76,7 @@ extension Command {
         try decoder.feed(Array(chunk))
       }
       try decoder.finish()
+      if residualPlot { try total.write(to: "all") }
     }
     return dest
   }

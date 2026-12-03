@@ -3,6 +3,7 @@
 import Foundation
 
 public struct EncoderOptions: Sendable {
+  public var computeMD5 = true
   public var blockSize, maximumLPCOrder, maximumPartitionOrder: Int
   public var midSide, looseMidSide, exhaustiveModelSearch: Bool
   var customWindows: [LPCWindow]?

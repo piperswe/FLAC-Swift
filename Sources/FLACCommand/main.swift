@@ -9,13 +9,13 @@ struct Command {
   var pictures: [Picture] = []
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
-  var residualText = false
+  var residualText = false, residualPlot = false, makeMD5 = true
   var decodeSerial: UInt32?
   var raw = false, force = false, stdout = false, ogg = false, verify = false
   var channels: Int?, depth: Int?, rate: Int?, little: Bool?, signed: Bool?
   var level = 5, blockSize: Int?, threads = 1, lpc: Int?, partitions: Int?, precision: Int?
   var exhaustive = false, midSide: Bool?, loose = false
-  var serial: UInt32 = 0, padding = 8192, skipText: String?, until: String?, output: String?,
+  var serial: UInt32 = .random(in: 0...UInt32(Int32.max)), padding = 8192, skipText: String?, until: String?, output: String?,
     kind: String?
   var tags: [String] = [], inputs: [String] = []
   var seektable = true, channelMap = true, keepForeign = false, precisionSearch = false
@@ -93,6 +93,9 @@ struct Command {
       case "--decode-chained-stream": followLinks = true
       case "--ignore-chunk-sizes": ignoreChunkSizes = true
       case "--no-ignore-chunk-sizes": ignoreChunkSizes = false
+      case "--residual-gnuplot": residualPlot = true
+      case "--no-residual-gnuplot": residualPlot = false
+      case "--no-md5-sum": makeMD5 = false
       case "--residual-text": residualText = true
       case "--no-residual-text": residualText = false
       case "--decode", "-d": mode = .decode
@@ -235,6 +238,7 @@ struct Command {
     if let spec = apodization { options.setApodization(spec) }
     options.limitMinimumBitrate = limitMinimumBitrate
     options.verify = verify
+    options.computeMD5 = makeMD5
     options.exhaustiveModelSearch = exhaustive
     if let midSide {
       options.midSide = midSide
