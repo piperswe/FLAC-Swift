@@ -1,0 +1,21 @@
+Tests/FLACTests/FileCommandTests.swift
+  s_321ba37b581bb5::t_74f84f930774c6 1-170
+Tests/FLACTests/FlacCommandTests.swift
+  s_321ba37b581bb5::t_9fb4768db43889 53-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34a1494e8b504e55149c0656505079e02dc812ec",
+  "prompts": {},
+  "sessions": {
+    "s_321ba37b581bb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23933-36ae-7de2-8a00-6713ab8a4529",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
