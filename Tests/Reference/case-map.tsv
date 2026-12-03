@@ -50,3 +50,4 @@ src/test_libFLAC/md5.c	193-211	ported	PrimitivesTests/testMD5Accumulate
 src/test_libFLAC/crc.c	105-157	related	PrimitivesTests/testCRCPolynomials
 test/test_flac.sh	778-805	ported	FileCommandTests/testSeekExtremes
 test/test_flac.sh	1327-1352	ported	FileCommandTests/testTotalSampleCountBoundaries
+src/test_libFLAC/metadata_manip.c	931-1455	ported	MetadataIteratorTests/testReleaseLevelOneEdits

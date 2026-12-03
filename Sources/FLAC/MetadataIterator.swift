@@ -10,9 +10,17 @@ public final class FLACMetadataIterator {
   }
   public var isLast: Bool { index == header.blocks.count }
 
+  /// Byte offset of the current metadata block header in the native stream.
+  public func blockOffset() throws -> Int {
+    guard index > 0 else { return 4 }
+    return try header.blocks.prefix(index - 1).reduce(42) { try $0 + 4 + $1.payload().count }
+  }
+
   public init(file: URL) throws {
     self.file = file
-    header = try FLACMetadata(file: file)
+    let input = try FileHandle(forReadingFrom: file)
+    defer { try? input.close() }
+    header = try FLACMetadata(Array(FLACMetadata.readHeader(input)))
   }
   @discardableResult public func next() -> Bool {
     guard !isLast else { return false }

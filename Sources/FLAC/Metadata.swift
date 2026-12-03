@@ -235,7 +235,7 @@ public struct FLACMetadata: Sendable {
     }
     return try encodeHeader(info: streamInfo, blocks: blocks)
   }
-  private static func readHeader(_ file: FileHandle) throws -> Data {
+  static func readHeader(_ file: FileHandle) throws -> Data {
     func read(_ n: Int) throws -> Data {
       var data = Data()
       while data.count < n {
