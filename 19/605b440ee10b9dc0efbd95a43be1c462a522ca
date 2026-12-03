@@ -1,0 +1,25 @@
+Native/Tests/NativeTests/ReleaseDecoderTests.swift
+  s_b6d7c82804d32b::t_ae0abf53e6193f 113
+  s_b6d7c82804d32b::t_996f6465b96aab 18-19,85-112,114-141,179,188
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_ae0abf53e6193f 290
+  s_b6d7c82804d32b::t_4900d0d2c9dbe7 30,48-63,68,76,187-196,238-245,249,255-256,269,355-374,377-379,381-382,384,392-396
+Native/Sources/Exports/DecoderSettings.swift
+  s_b6d7c82804d32b::t_61b2bae686710b 130-133,173-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "19605b440ee10b9dc0efbd95a43be1c462a522ca",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
