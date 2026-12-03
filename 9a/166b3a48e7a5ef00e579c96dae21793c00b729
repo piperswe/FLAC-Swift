@@ -1,0 +1,21 @@
+.github/workflows/verification.yml
+  s_b6d7c82804d32b::t_203d860f871e31 2-9,16,34
+Tests/Reference/linux-reference.sh
+  s_b6d7c82804d32b::t_38d36325a26412 21-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9a166b3a48e7a5ef00e579c96dae21793c00b729",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
