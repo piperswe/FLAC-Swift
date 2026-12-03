@@ -4,6 +4,71 @@ import XCTest
 @_spi(Native) @testable import FLAC
 
 final class PrimitivesTests: XCTestCase {
+  func testByteOrder() {
+    func check<T: FixedWidthInteger>(_ value: T) {
+      XCTAssertNotEqual(value.byteSwapped, value)
+      XCTAssertEqual(value.byteSwapped.byteSwapped, value)
+    }
+    check(Int16(0x1234))
+    check(UInt16(0xabcd))
+    check(Int32(0x12345678))
+    check(UInt32(0xabcdef01))
+    XCTAssertEqual(withUnsafeBytes(of: UInt16(0x1234).littleEndian, Array.init), [0x34, 0x12])
+    XCTAssertEqual(withUnsafeBytes(of: UInt32(0x12345678).littleEndian, Array.init), [0x78, 0x56, 0x34, 0x12])
+  }
+
+  func testBitReaderLifetimeAndReset() throws {
+    // The Swift reader initializes its buffer in its constructor and releases it on scope exit.
+    var reader: BitReader? = BitReader([])
+    XCTAssertEqual(reader?.remaining, 0)
+    reader = nil
+    XCTAssertNil(reader)
+    for _ in 0..<2 {
+      reader = BitReader([0xb5])
+      XCTAssertEqual(try reader?.read(3), 5)
+      let saved = reader
+      reader = BitReader([])
+      XCTAssertEqual(reader?.bit, 0)
+      XCTAssertThrowsError(try reader?.read(1))
+      reader = saved
+      XCTAssertEqual(try reader?.read(5), 21)
+      reader = nil
+    }
+  }
+
+  func testBitWriterLifetimeAndReset() {
+    var writer: BitWriter? = BitWriter()
+    XCTAssertEqual(writer?.bytes, [])
+    writer = nil
+    XCTAssertNil(writer)
+    for _ in 0..<2 {
+      writer = BitWriter()
+      writer?.put(0xab, 8)
+      writer?.put(5, 3)
+      var saved = writer
+      writer = BitWriter()
+      writer?.put(0x42, 8)
+      XCTAssertEqual(writer?.bytes, [0x42])
+      saved?.align()
+      XCTAssertEqual(saved?.bytes, [0xab, 0xa0])
+      writer = nil
+    }
+  }
+
+  func testMD5Finalization() {
+    let empty: [UInt8] = [0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0, 0xb2, 4, 0xe9, 0x80, 9, 0x98, 0xec, 0xf8, 0x42, 0x7e]
+    for bytes in [[], [UInt8](repeating: 42, count: 79)] {
+      var checksum = PCMChecksum()
+      XCTAssertEqual(checksum.state[0], 0x67452301)
+      for byte in bytes { checksum.append(byte) }
+      let snapshot = checksum.digest()
+      XCTAssertEqual(checksum.finish(), bytes.isEmpty ? empty : snapshot)
+      XCTAssertEqual(checksum.state, .zero)
+      XCTAssertEqual(checksum.length, 0)
+      XCTAssertEqual(checksum.buffer, [])
+    }
+  }
+
   func testUnalignedFields() throws {
     let input = (0..<32).map { UInt8($0 * 8 + 7) }
     var reader = BitReader(input)

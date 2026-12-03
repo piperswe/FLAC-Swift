@@ -182,7 +182,7 @@ public final class FLACDecoder {
       throw FLACError.invalid("total sample count")
     }
     if verifyMD5 && !recovered && info.md5.contains(where: { $0 != 0 })
-      && checksum.digest() != info.md5
+      && checksum.finish() != info.md5
     {
       throw FLACError.checksum("STREAMINFO MD5")
     }

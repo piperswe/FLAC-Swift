@@ -186,7 +186,7 @@ public final class FLACEncoder {
       format: format, minimumBlockSize: options.blockSize, maximumBlockSize: options.blockSize,
       minimumFrameSize: final ? minFrame : 0, maximumFrameSize: final ? maxFrame : 0,
       totalSamples: final ? (total < (1 << 36) ? total : 0) : estimate,
-      md5: final && options.computeMD5 ? checksum.digest() : .init(repeating: 0, count: 16))
+      md5: final && options.computeMD5 ? checksum.finish() : .init(repeating: 0, count: 16))
   }
 
   private func header(final: Bool, stream: OggStreamEncoder?) throws -> [UInt8] {

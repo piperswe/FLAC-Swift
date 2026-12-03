@@ -1,9 +1,9 @@
 // MD5 is the PCM integrity checksum specified in STREAMINFO.
 @_spi(Native) public struct PCMChecksum {
   public init() {}
-  private var state: SIMD4<UInt32> = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476]
-  private var buffer: [UInt8] = []
-  private var length: UInt64 = 0
+  private(set) var state: SIMD4<UInt32> = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476]
+  private(set) var buffer: [UInt8] = []
+  private(set) var length: UInt64 = 0
   private static let shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
   private static let constants: [UInt32] = [
     0xd76a_a478, 0xe8c7_b756, 0x2420_70db, 0xc1bd_ceee, 0xf57c_0faf, 0x4787_c62a, 0xa830_4613,
@@ -76,13 +76,21 @@
   }
   public func digest() -> [UInt8] {
     var copy = self
+    return copy.finish()
+  }
+
+  mutating func finish() -> [UInt8] {
     let bits = length &* 8
-    copy.append(128)
-    while copy.buffer.count != 56 { copy.append(0) }
-    for i in 0..<8 { copy.append(UInt8(truncatingIfNeeded: bits >> (8 * i))) }
-    return (0..<4).flatMap { i in
-      (0..<4).map { UInt8(truncatingIfNeeded: copy.state[i] >> (8 * $0)) }
+    append(128)
+    while buffer.count != 56 { append(0) }
+    for i in 0..<8 { append(UInt8(truncatingIfNeeded: bits >> (8 * i))) }
+    let digest = (0..<4).flatMap { i in
+      (0..<4).map { UInt8(truncatingIfNeeded: state[i] >> (8 * $0)) }
     }
+    state = .zero
+    length = 0
+    buffer = []
+    return digest
   }
   private static func transform(_ block: UnsafeRawBufferPointer, state: inout SIMD4<UInt32>) {
     let words = block.loadUnaligned(as: SIMD16<UInt32>.self)
