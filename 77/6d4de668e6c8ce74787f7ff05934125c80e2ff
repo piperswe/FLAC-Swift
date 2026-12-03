@@ -1,0 +1,23 @@
+Sources/FLAC/Bits.swift
+  s_a0ca9a05d8c21c::t_0ac547312cdb2f 134-135
+Tests/FLACTests/PrimitivesTests.swift
+  s_a0ca9a05d8c21c::t_3a9e3265e6feb2 31-47,50-86,88-102,105-111,119-121,127-155
+Tests/Reference/case-map.tsv
+  s_a0ca9a05d8c21c::t_15a4412f34b061 50,54-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "776d4de668e6c8ce74787f7ff05934125c80e2ff",
+  "prompts": {},
+  "sessions": {
+    "s_a0ca9a05d8c21c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a16-27da-7983-b6f7-955dc9505d5d",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
