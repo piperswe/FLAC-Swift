@@ -1,0 +1,32 @@
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_4dee5f9cc12c2e 39-40
+  s_b6d7c82804d32b::t_9794c15c72e4a4 10-20
+README.md
+  s_b6d7c82804d32b::t_4dee5f9cc12c2e 27,29
+Tests/Reference/PERFORMANCE.md
+  s_33ebd39ba33d88::t_355a4abc28074a 57-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "99dc902240dcd4bd3fbf621ab9efae23f0a063f0",
+  "prompts": {},
+  "sessions": {
+    "s_33ebd39ba33d88": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c26-34a8-7ac2-81ec-23cc77f3fb86",
+        "model": "unknown"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    },
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
