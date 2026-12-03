@@ -1,0 +1,33 @@
+Native/Tests/WrapperTests/DecoderTests.swift
+  s_b6d7c82804d32b::t_760acf9e4ee522 1-24,26-30,32-33,35-195
+  s_b6d7c82804d32b::t_d47a7bca7b6664 25,31,34
+Native/Tests/NativeTests/ReleaseDecoderTests.swift
+  s_b6d7c82804d32b::t_00656980eb1964 276-277,281,288,291,301,313
+  s_b6d7c82804d32b::t_bd686e7d59159b 314-332
+Native/Package.swift
+  s_b6d7c82804d32b::t_00656980eb1964 18
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_8d6f87c328c4d0 85-87
+Native/Tests/ReleaseFixtures/MetadataFilters.swift
+  s_b6d7c82804d32b::t_00656980eb1964 1-54
+Native/Tests/WrapperInspection/CodecLayers.cpp
+  s_b6d7c82804d32b::t_00656980eb1964 51-118
+Native/Tests/WrapperInspection/include/CodecLayers.h
+  s_b6d7c82804d32b::t_00656980eb1964 50-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "23fdc748c7a61337d0d38c19cbdc35ad723875bd",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
