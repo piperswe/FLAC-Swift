@@ -293,7 +293,7 @@ public final class FLACDecoder {
     let file = try FileHandle(forReadingFrom: file)
     defer { try? file.close() }
     let decoder = FLACDecoder(serialNumber: serialNumber, followLinks: followLinks, onFrame: onFrame)
-    while let bytes = try file.read(upToCount: 65536), !bytes.isEmpty {
+    try file.readChunks { bytes in
       try decoder.feed(Array(bytes))
     }
     try decoder.finish()

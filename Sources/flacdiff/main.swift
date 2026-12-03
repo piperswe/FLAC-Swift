@@ -22,7 +22,7 @@ private func frame(at offset: Int, in url: URL) throws -> (Int, Int, UInt64, Int
   let input = try FileHandle(forReadingFrom: url)
   defer { try? input.close() }
   do {
-    while let data = try input.read(upToCount: 65536), !data.isEmpty {
+    try input.readChunks { data in
       try decoder.feed(Array(data))
     }
     try decoder.finish()
@@ -48,8 +48,9 @@ do {
   defer { files.forEach { try? $0.close() } }
   var offset = 0
   while true {
-    let a = try files[0].read(upToCount: 65536) ?? Data()
-    let b = try files[1].read(upToCount: 65536) ?? Data()
+    let (a, b) = try withFileIOPool {
+      (try files[0].read(upToCount: 65536) ?? Data(), try files[1].read(upToCount: 65536) ?? Data())
+    }
     if let delta = zip(a, b).firstIndexOfDifference {
       offset += delta
       break

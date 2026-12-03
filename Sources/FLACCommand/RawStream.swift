@@ -153,15 +153,8 @@ extension Command {
     signed: Bool
   ) throws {
     let frameSize = (format.bitsPerSample + 7) / 8 * format.channels
-    var remaining = byteCount
     var carry = Data()
-    while remaining != 0 {
-      let size = min(65_536, remaining ?? 65_536)
-      guard let chunk = try input.read(upToCount: size), !chunk.isEmpty else {
-        if remaining != nil { throw FLACError.truncated }
-        break
-      }
-      if let count = remaining { remaining = count - chunk.count }
+    try input.readChunks(byteCount: byteCount) { chunk in
       carry.append(chunk)
       let complete = carry.count - carry.count % frameSize
       if complete > 0 {

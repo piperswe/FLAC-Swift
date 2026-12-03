@@ -8,6 +8,31 @@ import tempfile
 import wave
 
 from testbench import recovery_inputs
+from benchmark import measure
+
+
+def check_streaming_memory(program, directory):
+    sizes = [16, 256]
+    peaks = {"encode": [], "decode": []}
+    output = directory / "silence.flac"
+    raw = ["--force-raw-format", "--endian=little", "--sign=signed"]
+    for size in sizes:
+        with subprocess.Popen(["head", "-c", str(size * 1024**2), "/dev/zero"], stdout=subprocess.PIPE) as pcm:
+            try:
+                _, peak = measure([program, "-sfV", "-b16384", "--bps=8", "--channels=1", "--sample-rate=96000",
+                                   *raw, "-o", output, "-"], stdin=pcm.stdout)
+            finally:
+                pcm.stdout.close()
+            if pcm.wait():
+                raise ValueError(f"Could not stream {size} MiB of PCM")
+        peaks["encode"].append(peak)
+        _, peak = measure([program, "-dcs", *raw, output])
+        peaks["decode"].append(peak)
+    for mode, (small, large) in peaks.items():
+        print(f"Streaming {mode} peak RSS for {sizes} MiB of PCM: {small:.2f}, {large:.2f} MiB")
+        # Retaining every Foundation buffer makes RSS grow by at least the extra input size.
+        if large - small > (sizes[1] - sizes[0]) / 2:
+            raise ValueError(f"Streaming {mode} retained PCM buffers as the input grew")
 
 
 def check_diagnostics(programs, directory):
@@ -164,6 +189,7 @@ def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        check_streaming_memory(programs[1], root)
         check_diagnostics(programs, root)
         check_decode_pipes(programs, root)
         check_channel_layouts(programs, root)

@@ -377,7 +377,7 @@ public struct FLACMetadata: Sendable {
         throw Done.header
       }) { _ in }
       do {
-        while let chunk = try input.read(upToCount: 8192), !chunk.isEmpty {
+        try input.readChunks(ofSize: 8192) { chunk in
           try decoder.feed(Array(chunk))
         }
         try decoder.finish()
@@ -413,7 +413,7 @@ public struct FLACMetadata: Sendable {
     } else {
       try replaceFile(at: output ?? input.resolvingSymlinksInPath()) { file in
         try file.write(contentsOf: header)
-        while let chunk = try source.read(upToCount: 131072), !chunk.isEmpty {
+        try source.readChunks(ofSize: 131072) { chunk in
           try file.write(contentsOf: chunk)
         }
       }

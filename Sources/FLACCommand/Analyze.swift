@@ -68,7 +68,7 @@ extension Command {
         offset += frame.encodedByteCount
       }
       var first = true
-      while let chunk = try file.read(upToCount: 65536), !chunk.isEmpty {
+      try file.readChunks { chunk in
         if first {
           isOgg = chunk.starts(with: "OggS".utf8)
           first = false

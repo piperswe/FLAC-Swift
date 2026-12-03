@@ -83,7 +83,7 @@ extension Command {
         samples += UInt64(frame.sampleCount)
         try sink.write(contentsOf: Data(bytes))
       }
-      while let bytes = try input.read(upToCount: 65536), !bytes.isEmpty {
+      try input.readChunks { bytes in
         try decoder.feed(Array(bytes))
       }
       try decoder.finish {

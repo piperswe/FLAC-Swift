@@ -498,7 +498,7 @@ struct Command {
       defer { if file != "-" { try? input.close() } }
       if file != "-" { try inspectTestTags(input) }
       let decoder = CommandDecoder(self) { _ in }
-      while let bytes = try input.read(upToCount: 65536), !bytes.isEmpty {
+      try input.readChunks { bytes in
         try decoder.feed(Array(bytes))
       }
       try decoder.finish()

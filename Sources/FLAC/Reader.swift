@@ -29,8 +29,10 @@ public struct FLACReader {
     try self.init(length: length) { offset, count in
       lock.lock()
       defer { lock.unlock() }
-      try handle.seek(toOffset: offset)
-      return try Array(handle.read(upToCount: count) ?? Data())
+      return try withFileIOPool {
+        try handle.seek(toOffset: offset)
+        return try Array(handle.read(upToCount: count) ?? Data())
+      }
     }
   }
 
