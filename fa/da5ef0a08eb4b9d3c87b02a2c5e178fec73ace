@@ -1,0 +1,34 @@
+Native/Tests/ReleaseFixtures/Fixtures/metadata-object-states.tsv
+  s_b6d7c82804d32b::t_6702c46352b387 1-122
+Native/Tests/NativeTests/MetadataObjectTests.swift
+  s_b6d7c82804d32b::t_ad3a779e0fe667 5,8-36,58-59,68,70,81,87-88,104,106,110,120,123,128,133,135,138,141,146,150,156,164,169-170,173,182,196,213,221,248-249,251,253,286,291,293,295-302,311-313,329,335,339-360,365,369,376-377,425,428,438-439,445,450,454-456,461,467,471,480,485,489,493
+  s_b6d7c82804d32b::t_eb9791b977becc 197-205
+Sources/FLAC/Metadata.swift
+  s_b6d7c82804d32b::t_6702c46352b387 36-45,50,54-57,60-61,143-144,147,157,194,199,202-203
+  s_b6d7c82804d32b::t_ad3a779e0fe667 51-53
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_eb9791b977becc 7
+Native/Sources/Exports/Metadata.swift
+  s_b6d7c82804d32b::t_ad3a779e0fe667 101-104,283-285,418-419
+  s_b6d7c82804d32b::t_6702c46352b387 2,99-100,286
+Tests/Reference/native-fixtures.sha256
+  s_b6d7c82804d32b::t_6702c46352b387 10
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_eb9791b977becc 37-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fada5ef0a08eb4b9d3c87b02a2c5e178fec73ace",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
