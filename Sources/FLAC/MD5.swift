@@ -1,6 +1,6 @@
 // MD5 is the PCM integrity checksum specified in STREAMINFO.
 struct PCMChecksum {
-  private var state: [UInt32] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476]
+  private var state: SIMD4<UInt32> = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476]
   private var buffer: [UInt8] = []
   private var length: UInt64 = 0
   private static let shifts = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21]
@@ -26,14 +26,52 @@ struct PCMChecksum {
     length &+= 1
     buffer.append(byte)
     if buffer.count == 64 {
-      transform()
+      buffer.withUnsafeBytes { Self.transform($0, state: &state) }
       buffer.removeAll(keepingCapacity: true)
     }
   }
   mutating func append(_ samples: [Int32], depth: Int) {
-    for sample in samples {
-      for i in 0..<((depth + 7) / 8) { append(UInt8(truncatingIfNeeded: sample >> (8 * i))) }
+    let width = (depth + 7) / 8
+    #if _endian(little)
+      if width == 4 {
+        samples.withUnsafeBytes { append($0) }
+        return
+      }
+    #endif
+    withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 4096) { scratch in
+      let capacity = scratch.count / width
+      var start = 0
+      while start < samples.count {
+        let end = min(start + capacity, samples.count)
+        var index = 0
+        for sample in samples[start..<end] {
+          scratch[index] = UInt8(truncatingIfNeeded: sample)
+          if width >= 2 { scratch[index + 1] = UInt8(truncatingIfNeeded: sample >> 8) }
+          if width >= 3 { scratch[index + 2] = UInt8(truncatingIfNeeded: sample >> 16) }
+          if width == 4 { scratch[index + 3] = UInt8(truncatingIfNeeded: sample >> 24) }
+          index += width
+        }
+        append(UnsafeRawBufferPointer(start: scratch.baseAddress, count: index))
+        start = end
+      }
     }
+  }
+
+  private mutating func append(_ bytes: UnsafeRawBufferPointer) {
+    length &+= UInt64(bytes.count)
+    var offset = 0
+    if !buffer.isEmpty {
+      offset = min(64 - buffer.count, bytes.count)
+      buffer.append(contentsOf: bytes.prefix(offset))
+      guard buffer.count == 64 else { return }
+      buffer.withUnsafeBytes { Self.transform($0, state: &state) }
+      buffer.removeAll(keepingCapacity: true)
+    }
+    while bytes.count - offset >= 64 {
+      Self.transform(UnsafeRawBufferPointer(rebasing: bytes[offset..<offset + 64]), state: &state)
+      offset += 64
+    }
+    buffer.append(contentsOf: bytes.dropFirst(offset))
   }
   func digest() -> [UInt8] {
     var copy = self
@@ -41,12 +79,12 @@ struct PCMChecksum {
     copy.append(128)
     while copy.buffer.count != 56 { copy.append(0) }
     for i in 0..<8 { copy.append(UInt8(truncatingIfNeeded: bits >> (8 * i))) }
-    return copy.state.flatMap { word in (0..<4).map { UInt8(truncatingIfNeeded: word >> (8 * $0)) }
+    return (0..<4).flatMap { i in
+      (0..<4).map { UInt8(truncatingIfNeeded: copy.state[i] >> (8 * $0)) }
     }
   }
-  private mutating func transform() {
-    var words = [UInt32](repeating: 0, count: 16)
-    for i in buffer.indices { words[i / 4] |= UInt32(buffer[i]) << ((i % 4) * 8) }
+  private static func transform(_ block: UnsafeRawBufferPointer, state: inout SIMD4<UInt32>) {
+    let words = block.loadUnaligned(as: SIMD16<UInt32>.self)
     var a = state[0]
     var b = state[1]
     var c = state[2]
@@ -68,7 +106,7 @@ struct PCMChecksum {
         f = c ^ (b | ~d)
         g = (7 * i) % 16
       }
-      let n = a &+ f &+ Self.constants[i] &+ words[g]
+      let n = a &+ f &+ Self.constants[i] &+ UInt32(littleEndian: words[g])
       let shift = Self.shifts[i / 16 * 4 + i % 4]
       (a, b, c, d) = (d, b &+ (n << shift | n >> (32 - shift)), b, c)
     }
