@@ -5,6 +5,38 @@ import Foundation
 import XCTest
 
 final class SeekTests: XCTestCase {
+  private func multiplex(_ flac: [UInt8], with name: String) throws -> [UInt8] {
+    let folder = try XCTUnwrap(Bundle.module.resourceURL).appendingPathComponent("Fixtures/seeking")
+    let other = Array(try Data(contentsOf: folder.appendingPathComponent(name)))
+    func pages(_ bytes: [UInt8]) throws -> [ArraySlice<UInt8>] {
+      var result: [ArraySlice<UInt8>] = []
+      var start = 0
+      while start < bytes.count {
+        guard bytes.count - start >= 27, bytes[start..<start + 4].elementsEqual("OggS".utf8)
+        else { throw FLACError.invalid("Ogg page header") }
+        let segments = start + 27
+        let body = segments + Int(bytes[start + 26])
+        guard body <= bytes.count else { throw FLACError.truncated }
+        let end = body + bytes[segments..<body].reduce(0) { $0 + Int($1) }
+        guard end <= bytes.count else { throw FLACError.truncated }
+        result.append(bytes[start..<end])
+        start = end
+      }
+      return result
+    }
+    let side = try pages(other)
+    let audio = try pages(flac)
+    // All BOS pages precede the secondary headers and audio of every logical stream.
+    let bos = side.prefix { $0[$0.startIndex + 5] & 2 != 0 }
+    var output = Array(bos.joined())
+    output += try XCTUnwrap(audio.first)
+    output += side.dropFirst(bos.count).dropLast().joined()
+    output += audio.dropFirst().prefix(1).joined()
+    output += try XCTUnwrap(side.last)
+    output += audio.dropFirst(2).joined()
+    return output
+  }
+
   func testReleaseSeekMatrix() throws {
     let extended = Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? -1
     var state: UInt64 = 4321
@@ -51,6 +83,16 @@ final class SeekTests: XCTestCase {
       let chained = try FLACReader(first + second)
       XCTAssertEqual(chained.linkMetadata.count, 2)
       try check(chained, samples: pcm + tail)
+      if channels == 2 {
+        let multiplexed =
+          try multiplex(second, with: "mux-800.ogg") + multiplex(first, with: "mux-900.ogg")
+        let reader = try FLACReader(multiplexed)
+        XCTAssertEqual(reader.linkMetadata.count, 2)
+        try check(reader, samples: tail + pcm)
+        XCTAssertEqual(
+          try reader.read(from: UInt64(tail.count / channels - 2), count: 5),
+          Array(tail.suffix(2 * channels) + pcm.prefix(3 * channels)))
+      }
       XCTAssertEqual(
         try chained.read(from: UInt64(count - 2), count: 5),
         Array(pcm.suffix(2 * channels) + tail.prefix(3 * channels)))
