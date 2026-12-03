@@ -121,6 +121,7 @@ extension Command {
   }
 
   func withOutput(_ destination: String, _ body: (FileHandle, Bool) throws -> Void) throws {
+    inputFile?.willWrite(to: destination)
     if destination == "-" {
       try body(.standardOutput, false)
       return

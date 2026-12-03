@@ -30,6 +30,7 @@ struct Command {
   var verbosity = Verbosity.normal
   var quietErrors: Bool { verbosity == .quiet }
   var inputName = ""
+  var inputFile: InputFile?
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
   var residualText = false, residualPlot = false, makeMD5 = true
@@ -772,20 +773,21 @@ struct Command {
         audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible,
         channelMask: channelMask(in: sourceBlocks))
     }
-    try writeBytes(result, to: destination, force: force)
+    try withOutput(destination) { sink, _ in try sink.write(contentsOf: Data(result)) }
     return destination
   }
 }
 do {
   let command = try Command(Array(CommandLine.arguments.dropFirst()))
-  var outputs: [(input: String, output: String)] = []
+  var outputs: [(source: InputFile?, output: String)] = []
   var failed = false
   command.announce()
   for file in command.inputs {
     var current = command
     current.inputName = (file as NSString).lastPathComponent
+    current.inputFile = InputFile(file)
     do {
-      if let destination = try current.run(file) { outputs.append((file, destination)) }
+      if let destination = try current.run(file) { outputs.append((current.inputFile, destination)) }
     } catch CommandError.reported {
       failed = true
     } catch let error as CommandError {
@@ -797,20 +799,9 @@ do {
     }
   }
   if command.replayGain && !failed { try writeGains(outputs.map(\.output)) }
-  for pair in outputs where pair.input != "-" {
-    let input = URL(fileURLWithPath: pair.input)
-    let output = URL(fileURLWithPath: pair.output)
-    if pair.output != "-", command.preserveTime,
-      let date = try input.resourceValues(forKeys: [.contentModificationDateKey])
-        .contentModificationDate
-    {
-      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: output.path)
-    }
-    if command.deleteInput && command.mode != .analyze
-      && input.standardizedFileURL != output.standardizedFileURL
-    {
-      try FileManager.default.removeItem(at: input)
-    }
+  for pair in outputs {
+    try pair.source?.finish(output: pair.output, preserve: command.preserveTime,
+                            delete: command.deleteInput && command.mode != .analyze)
   }
   if failed { exit(1) }
 } catch {

@@ -39,6 +39,26 @@
       XCTAssertEqual(try FLACMetadata(file: work.file("long.flac")).streamInfo.totalSamples, 16384)
     }
 
+    func testInPlaceTranscodeKeepsInputAliasAndAttributes() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let fm = FileManager.default
+      let original = work.fixtures.appendingPathComponent("level-5.flac")
+      let src = work.file("source.flac")
+      let date = Date(timeIntervalSince1970: 1_000_002)
+      for name in ["source.flac", "alias.flac", "separate.flac"] {
+        if fm.fileExists(atPath: src.path) { try fm.removeItem(at: src) }
+        try fm.copyItem(at: original, to: src)
+        try fm.setAttributes([.posixPermissions: 0o640, .modificationDate: date], ofItemAtPath: src.path)
+        if name == "alias.flac" { try fm.linkItem(at: src, to: work.file(name)) }
+        try work.run("flac", ["-sf", "--delete-input-file", "-o", name, src.path])
+        let attributes = try fm.attributesOfItem(atPath: work.file(name).path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o640)
+        XCTAssertEqual(attributes[.modificationDate] as? Date, date)
+        XCTAssertEqual(fm.fileExists(atPath: src.path), name != "separate.flac")
+      }
+    }
+
     func testOverwriteAndOutputPrefix() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }
