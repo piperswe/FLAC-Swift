@@ -17,6 +17,8 @@ private final class DecoderInput {
   var tellStatus = FLAC__STREAM_DECODER_TELL_STATUS_OK
   var blocks: [[UInt8]] = []
   var samples = 0
+  var abortReadAt: Int?
+  var abortWrite = false
   var errors: [FLAC__StreamDecoderErrorStatus] = []
   init(_ data: [UInt8]) { self.data = data }
   static func get(_ io: UnsafeMutableRawPointer?) -> DecoderInput {
@@ -49,6 +51,35 @@ final class ReleaseDecoderTests: XCTestCase {
     }
   }
 
+  func testClientAbortsEndProcessingAndPreserveChecksumStatus() throws {
+    let url = URL(fileURLWithPath: "signal.flac")
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
+    let bytes = try FLACEncoder.encode((0..<10000).map { Int32($0 % 257) }, format: format)
+    let startOfAudio = try FLACMetadata(bytes).audioOffset
+    let first = try XCTUnwrap(FLACDecoder.decode(bytes).first)
+    let afterFrame = startOfAudio + first.encodedByteCount
+    for md5: Int32 in [0, 1] {
+      for limit: Int? in [0, startOfAudio, startOfAudio + 12, afterFrame, nil] {
+        let input = DecoderInput(bytes)
+        input.abortReadAt = limit
+        input.abortWrite = limit == nil
+        let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+        defer { FLAC__stream_decoder_delete(decoder) }
+        XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, md5), 1)
+        try start(decoder, file: url, layer: .stream, input: input, chained: false)
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), (limit == startOfAudio || limit == afterFrame) ? 1 : 0)
+        XCTAssertEqual(FLAC__stream_decoder_get_state(decoder), FLAC__STREAM_DECODER_ABORTED)
+        let samples = input.samples
+        XCTAssertEqual(samples > 0, limit == nil || limit == afterFrame)
+        XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 1)
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+        XCTAssertEqual(input.samples, samples)
+        XCTAssertTrue(input.errors.isEmpty)
+        XCTAssertEqual(FLAC__stream_decoder_finish(decoder), md5 == 0 ? 1 : 0)
+      }
+    }
+  }
+
   private func start(
     _ decoder: Decoder, file: URL, layer: Layer, input: DecoderInput, chained: Bool
   ) throws {
@@ -58,7 +89,12 @@ final class ReleaseDecoderTests: XCTestCase {
     let read: FLAC__StreamDecoderReadCallback = { _, buffer, count, io in
       let input = DecoderInput.get(io)
       guard let count, let buffer else { return FLAC__STREAM_DECODER_READ_STATUS_ABORT }
-      let n = min(count.pointee, input.data.count - input.position)
+      if let limit = input.abortReadAt, limit <= input.position {
+        count.pointee = 0
+        return FLAC__STREAM_DECODER_READ_STATUS_ABORT
+      }
+      let end = min(input.data.count, input.abortReadAt ?? input.data.count)
+      let n = min(count.pointee, end - input.position)
       count.pointee = n
       guard n > 0 else { return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM }
       input.data.withUnsafeBufferPointer {
@@ -89,7 +125,9 @@ final class ReleaseDecoderTests: XCTestCase {
     }
     let write: FLAC__StreamDecoderWriteCallback = { _, frame, planes, io in
       guard let frame, planes?[0] != nil else { return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT }
-      DecoderInput.get(io).samples += Int(frame.pointee.header.blocksize)
+      let input = DecoderInput.get(io)
+      input.samples += Int(frame.pointee.header.blocksize)
+      if input.abortWrite { return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT }
       return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE
     }
     let meta: FLAC__StreamDecoderMetadataCallback = { _, block, io in

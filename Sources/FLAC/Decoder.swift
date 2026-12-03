@@ -87,6 +87,13 @@ public final class FLACDecoder {
     }
   }
 
+  /// Process complete native frames already buffered when an input callback stops supplying bytes.
+  @_spi(Native) public func drainCompleteFrames() throws {
+    guard !ended, isOgg == false else { return }
+    retrySize = 0
+    try feedNative([])
+  }
+
   private func lostSync() throws {
     recovered = true
     if !syncLossReported {

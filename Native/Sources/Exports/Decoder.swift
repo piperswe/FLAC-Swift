@@ -5,6 +5,8 @@ import Foundation
 public typealias DecoderPointer = UnsafeMutablePointer<FLAC__StreamDecoder>
 public typealias ConstDecoder = UnsafePointer<FLAC__StreamDecoder>
 
+private enum DecoderIOFailure: Error { case read, write }
+
 private enum DecodeEvent {
   case metadata(MetadataBlock, Bool, Int)
   case frame(PCMFrame)
@@ -37,6 +39,7 @@ final class DecoderState {
   var stream: FLACDecoder?
   fileprivate var events: [DecodeEvent] = []
   var eof = false, valid = true
+  var readAborted = false
   var total: UInt64 = 0, sample: UInt64 = 0
   var format: PCMFormat?, blocksize: UInt32 = 0, assignment = FLAC__CHANNEL_ASSIGNMENT_INDEPENDENT
   var seekMetadata: [(MetadataBlock, Bool)] = []
@@ -49,6 +52,7 @@ final class DecoderState {
     checksumEnabled = md5
     expectedMD5 = md5 ? Array(repeating: 0, count: 16) : nil
     eof = false
+    readAborted = false
     valid = true
     seekTarget = nil
     linkLengths.removeAll()
@@ -103,18 +107,20 @@ private func nextEvent(_ p: DecoderPointer) throws -> DecodeEvent? {
   let s = decoderState(p)
   guard let codec = s.stream else { throw FLACError.finished }
   while s.events.isEmpty && !s.eof {
+    if s.readAborted { throw DecoderIOFailure.read }
     var bytes = [UInt8](repeating: 0, count: 32768)
     var n = bytes.count
     if let file = s.file {
       n = bytes.withUnsafeMutableBytes { fread($0.baseAddress, 1, $0.count, file) }
-      guard ferror(file) == 0 else { throw FLACError.invalid("file read") }
-      s.eof = n == 0
+      s.readAborted = ferror(file) != 0
+      s.eof = !s.readAborted && n == 0
     } else if let read = s.read {
       let status = bytes.withUnsafeMutableBufferPointer { read(p, $0.baseAddress, &n, s.client) }
       if status == FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM {
         s.eof = true
       } else if status != FLAC__STREAM_DECODER_READ_STATUS_CONTINUE || n == 0 {
-        throw FLACError.invalid("read callback")
+        s.readAborted = true
+        n = 0
       }
     } else {
       throw FLACError.invalid("missing reader")
@@ -124,7 +130,9 @@ private func nextEvent(_ p: DecoderPointer) throws -> DecodeEvent? {
       s.bytesRead += UInt64(n)
       try codec.feed(Array(bytes.prefix(n)))
     }
-    if s.eof {
+    if s.readAborted {
+      try codec.drainCompleteFrames()
+    } else if s.eof {
       try codec.finish()
     }
   }
@@ -227,7 +235,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
         return pointers.withUnsafeBufferPointer { write(p, &frame, $0.baseAddress, s.client) }
       }
       guard result == FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE else {
-        throw FLACError.invalid("write callback")
+        throw DecoderIOFailure.write
       }
     }
     s.sample += UInt64(pcm.sampleCount)
@@ -243,7 +251,7 @@ private func process(
   guard s.stream != nil else { return 0 }
   do {
     repeat {
-      if s.state == FLAC__STREAM_DECODER_END_OF_STREAM { return 1 }
+      if s.state == FLAC__STREAM_DECODER_END_OF_STREAM || s.state == FLAC__STREAM_DECODER_ABORTED { return 1 }
       if s.state == FLAC__STREAM_DECODER_END_OF_LINK {
         if linkOnly || single { return 1 }
         _ = decoderFinishLink(p)
@@ -268,6 +276,10 @@ private func process(
       try dispatch(event, p, skip: skip)
     } while !single
     return 1
+  } catch let failure as DecoderIOFailure {
+    let betweenFrames = s.state == FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC && s.bytesRead == s.position
+    s.state = FLAC__STREAM_DECODER_ABORTED
+    return failure == .read && betweenFrames ? 1 : 0
   } catch {
     s.valid = false
     s.state = FLAC__STREAM_DECODER_ABORTED
@@ -391,6 +403,7 @@ public func decoderFinishLink(_ p: DecoderPointer) -> Int32 {
 public func decoderFlush(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
   guard s.stream != nil else { return 0 }
+  s.readAborted = false
   s.expectedMD5 = nil
   s.checksumEnabled = false
   // Bytes accepted by the demuxer may contain the following packet header. Keep
