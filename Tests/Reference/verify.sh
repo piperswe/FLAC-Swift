@@ -51,12 +51,14 @@ suffix=so
 if [[ $(uname -s) == Darwin ]]; then suffix=dylib; fi
 check exports python3 "$scripts/symbols.py" Native/Sources/CFLAC/include/FLAC "$native/libFLACC.$suffix"
 check native-clients "$scripts/native-clients.sh" "$ref/flac-1.5.0" "$native"
-check ietf python3 "$scripts/testbench.py" "$bin/flac" .build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2 \
+corpus="$root/.build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2"
+check ietf python3 "$scripts/testbench.py" "$bin/flac" "$corpus" \
     --pcm-libraries "$ref/cmake/src/libFLAC/libFLAC.a" "$ref/ogg-build/libogg.a" "$native"
 check playback-gain python3 "$scripts/replaygain.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check pipe-encoding python3 "$scripts/pipe-encoding.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check analysis python3 "$scripts/analysis.py" "$ref/cmake/src/flac/flac" "$bin/flac"
 check advanced python3 "$scripts/advanced.py" "$ref/cmake/src/flac/flac" "$bin/flac"
+check interoperability python3 "$scripts/interoperability.py" "$ref/cmake/src/flac/flac" "$bin/flac" --ietf "$corpus" --pinned-bytes
 check simulators "$scripts/apple-simulators.sh"
 wait "$swift_pid" || failed+=(swift-tests)
 wait "$upstream_pid" || failed+=(upstream)
