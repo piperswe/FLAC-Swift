@@ -1,0 +1,25 @@
+Native/Tests/NativeTests/ReleaseDecoderTests.swift
+  s_b6d7c82804d32b::t_e90483a6785386 17,33-51,80
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_e90483a6785386 24,56,123-126,170,176,183-193,208,234,411-422
+Tests/Reference/COVERAGE.md
+  s_b6d7c82804d32b::t_492ec770431e47 32
+Tests/Reference/corpus-pcm.c
+  s_b6d7c82804d32b::t_500fbffaeb4209 15-35,39-40,82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "940f273c5ebb5ca68637eb937183ace97f743d36",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
