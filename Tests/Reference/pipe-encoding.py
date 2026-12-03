@@ -7,6 +7,8 @@ import sys
 import tempfile
 import wave
 
+from testbench import recovery_inputs
+
 
 def check_diagnostics(programs, directory):
     raw = ["--force-raw-format", "--channels=1", "--bps=8", "--sample-rate=8000",
@@ -147,6 +149,17 @@ def check_padding(programs, root):
     print(f"Matched {count} duration and ReplayGain padding cases.")
 
 
+def check_recovery(programs, root):
+    count = 0
+    for path in recovery_inputs(programs[0], root):
+        for options in [["-tsF"], ["-dsFc", "--force-raw-format", "--endian=little", "--sign=signed"]]:
+            results = [subprocess.run([tool, *options, path], capture_output=True) for tool in programs]
+            if any(getattr(results[0], key) != getattr(results[1], key) for key in ["returncode", "stdout", "stderr"]):
+                raise ValueError(f"CLI recovery differs for {path.name}, {options}")
+            count += 1
+    print(f"Matched recovered PCM, diagnostics and exit statuses for {count} damaged-stream commands.")
+
+
 def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
@@ -155,6 +168,7 @@ def main(reference, swift):
         check_decode_pipes(programs, root)
         check_channel_layouts(programs, root)
         check_padding(programs, root)
+        check_recovery(programs, root)
         count = 0
         for pcm in [bytes(250), bytes(16384), random.Random(1453).randbytes(18944)]:
             (root / "input.raw").write_bytes(pcm)

@@ -9,6 +9,7 @@ private enum DecodeEvent {
   case metadata(MetadataBlock, Bool, Int)
   case frame(PCMFrame)
   case endLink(UInt64)
+  case recovery(FLACDecoder.RecoveryIssue)
 }
 final class DecoderState {
   var state = FLAC__STREAM_DECODER_UNINITIALIZED
@@ -52,8 +53,9 @@ final class DecoderState {
     linkLengths.removeAll()
     position = 0
     stream = FLACDecoder(
-      verifyMD5: false, verifyStreamInfo: false, inspectSubframes: true,
+      verifyMD5: false, verifyStreamInfo: false, inspectSubframes: true, recoverErrors: true,
       serialNumber: chained ? nil : serial,
+      onRecovery: { [unowned self] in self.events.append(.recovery($0)) },
       onLinkEnd: { [unowned self] in self.events.append(.endLink($0)) },
       onMetadata: { [unowned self] header in
         let blocks: [MetadataBlock] = [.streamInfo(header.streamInfo)] + header.blocks
@@ -136,6 +138,16 @@ private func deliverMetadata(_ block: MetadataBlock, last: Bool, decoder p: Deco
 private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) throws {
   let s = decoderState(p)
   switch event {
+  case .recovery(let issue):
+    let status: FLAC__StreamDecoderErrorStatus
+    switch issue {
+    case .lostSync: status = FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC
+    case .badHeader: status = FLAC__STREAM_DECODER_ERROR_STATUS_BAD_HEADER
+    case .frameChecksum: status = FLAC__STREAM_DECODER_ERROR_STATUS_FRAME_CRC_MISMATCH
+    case .unparseableStream: status = FLAC__STREAM_DECODER_ERROR_STATUS_UNPARSEABLE_STREAM
+    case .missingFrame: status = FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME
+    }
+    s.onError?(p, status, s.client)
   case .endLink(let samples):
     s.seekMetadata.removeAll()
     if let target = s.seekTarget, target >= samples && s.chained { s.seekTarget = target - samples }

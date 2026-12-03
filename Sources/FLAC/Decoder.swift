@@ -6,6 +6,12 @@ public final class FLACDecoder {
   private let onFrame: (PCMFrame) throws -> Void
   private let onMetadata: (FLACMetadata) throws -> Void
   private let inspect: Bool
+  /// Recoverable frame errors, in decoding order.
+  public enum RecoveryIssue: Sendable, Equatable {
+    case lostSync, badHeader, frameChecksum, unparseableStream, missingFrame
+  }
+  private let onRecovery: (RecoveryIssue) throws -> Void
+  private var syncLossReported = false
   private let recover: Bool
   private var recovered = false
   private let verifyStreamInfo: Bool
@@ -30,6 +36,7 @@ public final class FLACDecoder {
   public init(
     verifyMD5: Bool = true, verifyStreamInfo: Bool = true, inspectSubframes: Bool = false,
     recoverErrors: Bool = false, serialNumber: UInt32? = nil, followLinks: Bool = true,
+    onRecovery: @escaping (RecoveryIssue) throws -> Void = { _ in },
     onLinkEnd: @escaping (UInt64) throws -> Void = { _ in },
     onMetadata: @escaping (FLACMetadata) throws -> Void = { _ in },
     onFrame: @escaping (PCMFrame) throws -> Void
@@ -43,6 +50,7 @@ public final class FLACDecoder {
     self.onLinkEnd = onLinkEnd
     self.serial = serialNumber
     self.recover = recoverErrors
+    self.onRecovery = onRecovery
   }
 
   public func feed(_ bytes: [UInt8]) throws {
@@ -78,6 +86,14 @@ public final class FLACDecoder {
     }
   }
 
+  private func lostSync() throws {
+    recovered = true
+    if !syncLossReported {
+      syncLossReported = true
+      try onRecovery(.lostSync)
+    }
+  }
+
   private func feedNative(_ bytes: [UInt8], final: Bool = false) throws {
     pending += bytes
     guard final || pending.count >= retrySize else { return }
@@ -110,14 +126,22 @@ public final class FLACDecoder {
     let info = metadata?.streamInfo
     while offset < pending.count {
       if (seekingFirstFrame || recover) && pending[offset] != 255 {
-        recovered = true
+        try lostSync()
         offset += 1
         continue
       }
       let decoded: DecodedFrame
       do {
         decoded = try decodeFrame(pending, at: offset, format: info?.format, inspect: inspect)
-      } catch FLACError.truncated where !final { break } catch  where seekingFirstFrame || recover {
+      } catch FLACError.truncated where !final { break } catch let error as FLACError where seekingFirstFrame || recover {
+        switch error {
+        case .invalid("frame sync"), .truncated: try lostSync()
+        case .checksum("header CRC-8"), .invalid("frame header"), .invalid("frame number"),
+             .invalid("frame number continuation"), .invalid("overlong frame number"):
+          try onRecovery(.badHeader)
+        case .checksum("frame CRC-16"): try onRecovery(.frameChecksum)
+        default: try onRecovery(.unparseableStream)
+        }
         recovered = true
         offset += 1
         continue
@@ -138,7 +162,6 @@ public final class FLACDecoder {
           throw FLACError.invalid("frame outside STREAMINFO bounds")
         }
       }
-      previousBlockSize = decoded.pcm.sampleCount
       let variable =
         decoded.variableBlock || (info != nil && info?.minimumBlockSize != info?.maximumBlockSize)
       if decoded.number != (variable ? sampleNumber : frameNumber) {
@@ -148,10 +171,20 @@ public final class FLACDecoder {
           offset = decoded.end
           continue
         }
-        try fillGap(until: target, format: decoded.pcm.format, info: info)
+        if previousBlockSize != nil && !syncLossReported { try onRecovery(.missingFrame) }
+        if verifyStreamInfo {
+          try fillGap(until: target, format: decoded.pcm.format, info: info)
+        } else if let size = previousBlockSize {
+          // libFLAC caps inserted silence at five seconds or fifty blocks.
+          let maximum = UInt64(min(5 * decoded.pcm.format.sampleRate, 50 * size))
+          try fillGap(until: sampleNumber + min(maximum, target - sampleNumber), format: decoded.pcm.format, info: info)
+        }
+        sampleNumber = target
         frameNumber = variable ? frameNumber : decoded.number
         recovered = true
       }
+      previousBlockSize = decoded.pcm.sampleCount
+      syncLossReported = false
       if verifyMD5 { checksum.append(decoded.pcm.samples, depth: decoded.pcm.format.bitsPerSample) }
       var pcm = decoded.pcm
       // Without STREAMINFO or frame zero, libFLAC estimates each fixed frame's
@@ -167,7 +200,7 @@ public final class FLACDecoder {
   }
 
   private func fillGap(until target: UInt64, format: PCMFormat, info: StreamInfo) throws {
-    guard info.totalSamples == 0 || target <= info.totalSamples,
+    guard !verifyStreamInfo || info.totalSamples == 0 || target <= info.totalSamples,
       target - sampleNumber <= UInt64(info.maximumBlockSize) * 10000
     else { throw FLACError.invalid("unreasonable gap") }
     while sampleNumber < target {
@@ -188,10 +221,10 @@ public final class FLACDecoder {
     try feedNative([], final: true)
     if headerless && !seekingFirstFrame { return }
     guard let info = metadata?.streamInfo else { throw FLACError.truncated }
-    if recover && recovered && sampleNumber < info.totalSamples {
+    if verifyStreamInfo && recover && recovered && sampleNumber < info.totalSamples {
       try fillGap(until: info.totalSamples, format: info.format, info: info)
     }
-    guard info.totalSamples == 0 || sampleNumber == info.totalSamples else {
+    guard !verifyStreamInfo || info.totalSamples == 0 || sampleNumber == info.totalSamples else {
       throw FLACError.invalid("total sample count")
     }
     if verifyMD5 && !recovered && info.md5.contains(where: { $0 != 0 })
@@ -208,6 +241,7 @@ public final class FLACDecoder {
         metadata = nil
         metadataBlockOffset = 4
         recovered = false
+        syncLossReported = false
         previousBlockSize = nil
         sampleNumber = 0
         frameNumber = 0

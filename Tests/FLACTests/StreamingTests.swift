@@ -67,6 +67,28 @@ final class StreamingTests: XCTestCase {
     XCTAssertThrowsError(try FLACDecoder.decode(Array((first + second).dropLast())))
   }
 
+  func testFrameRecoveryReportsErrorsAcrossFeedBoundaries() throws {
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 8)
+    var options = try EncoderOptions(level: 0)
+    options.blockSize = 16
+    let samples = (0..<95).map(Int32.init)
+    var input = try FLACEncoder.encode(samples, format: format, options: options)
+    let frames = try FLACDecoder.decode(input)
+    let head = try FLACMetadata(input).audioOffset
+    input[head + frames[0].encodedByteCount + frames[1].encodedByteCount - 1] ^= 1
+    var issues: [FLACDecoder.RecoveryIssue] = []
+    var output: [Int32] = []
+    let decoder = FLACDecoder(recoverErrors: true, onRecovery: { issues.append($0) }) { output += $0.samples }
+    for byte in input { try decoder.feed([byte]) }
+    try decoder.finish()
+    XCTAssertEqual(issues, [.frameChecksum, .lostSync])
+    XCTAssertEqual(output, Array(samples[..<16]) + Array(repeating: 0, count: 16) + Array(samples[32...]))
+
+    let abort = FLACDecoder(recoverErrors: true, onRecovery: { _ in throw Failure.injected }) { _ in }
+    XCTAssertThrowsError(try abort.feed(input)) { XCTAssertTrue($0 is Failure) }
+    XCTAssertThrowsError(try abort.finish())
+  }
+
   func testHeaderlessFixedFramesReportReleaseSampleNumbers() throws {
     let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
     var options = try EncoderOptions(level: 0)

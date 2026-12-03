@@ -1,5 +1,5 @@
 // Desktop command diagnostics from FLAC 1.5.0. See COPYING.GPL.
-import FLAC
+@_spi(Native) import FLAC
 import Foundation
 
 enum Verbosity {
@@ -64,6 +64,7 @@ struct CommandDecoder {
     onFrame: @escaping (PCMFrame) throws -> Void
   ) {
     var streamInfo: StreamInfo?
+    var recoveryChecksum = PCMChecksum()
     var endedLinks = 0
     var samples: UInt64 = 0
     var lastSample: UInt64 = 0
@@ -96,6 +97,20 @@ struct CommandDecoder {
       updateProgress()
       let prefix =
         displayed.isEmpty ? name() + ": " : String(repeating: "\u{8}", count: displayed.count)
+      if command.recover, let info = streamInfo {
+        let error: String?
+        if info.md5.contains(where: { $0 != 0 }) && recoveryChecksum.digest() != info.md5 {
+          error = "ERROR, MD5 signature mismatch"
+        } else if info.totalSamples > samples {
+          error = "ERROR, decoded number of samples is smaller than the total number of samples set in the STREAMINFO"
+        } else {
+          error = nil
+        }
+        if let error {
+          if !command.quietErrors { command.message(prefix + error + "\n") }
+          return
+        }
+      }
       let warning: String?
       if let streamInfo {
         if streamInfo.md5.allSatisfy({ $0 == 0 }) {
@@ -118,8 +133,21 @@ struct CommandDecoder {
       if warning != nil && command.warningsAsErrors { throw CommandError.reported }
     }
     decoder = FLACDecoder(
+      verifyMD5: !command.recover, verifyStreamInfo: !command.recover,
       inspectSubframes: inspect, recoverErrors: command.recover,
       serialNumber: command.decodeSerial, followLinks: command.followLinks,
+      onRecovery: { issue in
+        guard command.recover && !command.quietErrors else { return }
+        let code: (Int, String)
+        switch issue {
+        case .lostSync: code = (0, "LOST_SYNC")
+        case .badHeader: code = (1, "BAD_HEADER")
+        case .frameChecksum: code = (2, "FRAME_CRC_MISMATCH")
+        case .unparseableStream: code = (3, "UNPARSEABLE_STREAM")
+        case .missingFrame: code = (6, "MISSING_FRAME")
+        }
+        command.message("\(command.inputName): *** Got error code \(code.0):FLAC__STREAM_DECODER_ERROR_STATUS_\(code.1) after processing \(samples) samples\n")
+      },
       onLinkEnd: { _ in
         if command.followLinks {
           try report()
@@ -130,10 +158,12 @@ struct CommandDecoder {
         samples = 0
         lastSample = 0
         displayed = ""
+        recoveryChecksum = PCMChecksum()
         streamInfo = $0.streamInfo
         try onMetadata($0)
       },
       onFrame: { frame in
+        if command.recover { recoveryChecksum.append(frame.samples, depth: frame.format.bitsPerSample) }
         samples += UInt64(frame.sampleCount)
         if command.verbosity == .normal && samples - lastSample > 25000 {
           lastSample = samples

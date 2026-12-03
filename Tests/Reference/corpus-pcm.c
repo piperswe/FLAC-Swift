@@ -3,11 +3,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 struct decode_status {
     int failed;
     int allow_leading_junk;
     int saw_frame;
+    int trace;
 };
 
 static FLAC__StreamDecoderWriteStatus write_frame(const FLAC__StreamDecoder *decoder,
@@ -33,6 +35,12 @@ static void error_callback(const FLAC__StreamDecoder *decoder, FLAC__StreamDecod
 {
     (void)decoder;
     struct decode_status *result = context;
+    if (result->trace) {
+        const uint32_t event[] = { UINT32_MAX, status };
+        if (fwrite(event, sizeof(event), 1, stdout) != 1)
+            result->failed = 1;
+        return;
+    }
     if (result->allow_leading_junk && !result->saw_frame && status == FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC)
         return;
     result->failed = 1;
@@ -46,15 +54,21 @@ int main(int argc, char **argv)
     FLAC__StreamDecoder *decoder = FLAC__stream_decoder_new();
     if (!decoder)
         return 1;
-    struct decode_status result = { 0, argc == 3, 0 };
+    struct decode_status result = { 0, argc == 3 && strcmp(argv[2], "--allow-leading-junk") == 0,
+        0, argc == 3 && strcmp(argv[2], "--trace-recovery") == 0 };
     FLAC__stream_decoder_set_md5_checking(decoder, true);
     if (FLAC__stream_decoder_init_file(decoder, argv[1], write_frame, NULL, error_callback, &result)
         != FLAC__STREAM_DECODER_INIT_STATUS_OK)
         result.failed = 1;
     else {
-        if (!FLAC__stream_decoder_process_until_end_of_stream(decoder))
-            result.failed = 1;
-        if (!FLAC__stream_decoder_finish(decoder))
+        int processed = FLAC__stream_decoder_process_until_end_of_stream(decoder);
+        int state = FLAC__stream_decoder_get_state(decoder);
+        int finished = FLAC__stream_decoder_finish(decoder);
+        if (result.trace) {
+            const uint32_t final[] = { UINT32_MAX - 1, processed, state, finished };
+            if (fwrite(final, sizeof(final), 1, stdout) != 1)
+                result.failed = 1;
+        } else if (!processed || !finished)
             result.failed = 1;
     }
     FLAC__stream_decoder_delete(decoder);
