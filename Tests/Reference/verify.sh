@@ -3,11 +3,13 @@
 set -euo pipefail
 dependency_mode=release
 include_linux=true
+include_upstream=true
 for option in "$@"; do
     case "$option" in
         --pinned-ogg) dependency_mode=pinned ;;
         --macos-only) include_linux=false ;;
-        *) echo "usage: verify.sh [--pinned-ogg] [--macos-only]" >&2; exit 2 ;;
+        --macos-swift) include_linux=false; include_upstream=false ;;
+        *) echo "usage: verify.sh [--pinned-ogg] [--macos-only | --macos-swift]" >&2; exit 2 ;;
     esac
 done
 cd "$(dirname "$0")/../.."
@@ -40,8 +42,10 @@ if [[ $include_linux == true ]]; then
 fi
 run_check swift-tests swift test -c release &
 swift_pid=$!
-run_check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression &
-upstream_pid=$!
+if [[ $include_upstream == true ]]; then
+    run_check upstream "$scripts/upstream-tools.sh" "$ref/flac-1.5.0" "$ref/cmake" "$bin" libFLAC libFLAC++ grabbag flac metaflac replaygain seeking streams compression &
+    upstream_pid=$!
+fi
 check native-tests swift test --package-path Native -c release
 if ! python3 "$scripts/cases.py" "$ref/flac-1.5.0" --level "$FLAC__TEST_LEVEL" --require-complete >"$FLAC_TEST_LOG_DIR/cases.tsv"; then
     failed+=("case-translations")
@@ -61,7 +65,7 @@ check advanced python3 "$scripts/advanced.py" "$ref/cmake/src/flac/flac" "$bin/f
 check interoperability python3 "$scripts/interoperability.py" "$ref/cmake/src/flac/flac" "$bin/flac" --ietf "$corpus" --pinned-bytes
 check simulators "$scripts/apple-simulators.sh"
 wait "$swift_pid" || failed+=(swift-tests)
-wait "$upstream_pid" || failed+=(upstream)
+if [[ $include_upstream == true ]]; then wait "$upstream_pid" || failed+=(upstream); fi
 if [[ $include_linux == true ]]; then wait "$linux_pid" || failed+=(linux); fi
 check benchmark "$scripts/benchmark.sh" "$ref" "$bin/flac"
 check downstream-dependency python3 "$scripts/dependency.py" "$dependency_mode"

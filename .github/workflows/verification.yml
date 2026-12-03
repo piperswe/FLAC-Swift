@@ -23,12 +23,52 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: Tests/Reference/verify.sh --macos-only
+      - run: Tests/Reference/verify.sh --macos-swift
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: macos-verification
           path: .build/verification
+          include-hidden-files: true
+  macos-upstream:
+    if: inputs.platform != 'linux'
+    runs-on: macos-15
+    name: macOS upstream ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: clients and seeking
+            drivers: libFLAC libFLAC++ grabbag seeking
+          - group: command-line tools
+            drivers: flac metaflac replaygain
+          - group: streams and compression
+            drivers: streams compression
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: Tests/Reference/prepare.sh
+      - run: swift build -c release && swift build -c release --package-path Native
+      - name: Run original level-two drivers against the Swift products
+        env:
+          FLAC__TEST_LEVEL: "2"
+          DRIVERS: ${{ matrix.drivers }}
+        run: |
+          set -o pipefail
+          read -ra suites <<< "$DRIVERS"
+          export FLAC_NATIVE_BIN="$(swift build -c release --package-path Native --show-bin-path)"
+          Tests/Reference/upstream-tools.sh "$PWD/.build/reference/flac-1.5.0" "$PWD/.build/reference/cmake" \
+            "$(swift build -c release --show-bin-path)" "${suites[@]}" 2>&1 | tee .build/upstream.log
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-upstream-${{ strategy.job-index }}
+          path: .build/upstream.log
           include-hidden-files: true
   linux:
     if: inputs.platform != 'macos'
