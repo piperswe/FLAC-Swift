@@ -1,0 +1,19 @@
+Tests/Reference/PERFORMANCE.md
+  s_b6d7c82804d32b::t_e4cd42374aa1a4 80-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "72c2a15005188bc105a564b5387296429636ffae",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
