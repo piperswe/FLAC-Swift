@@ -77,3 +77,9 @@ The original command-line driver streams 64 GiB of 8-bit mono silence at each 36
 The pipe verifier also measures verified encoding and decoding at 16 MiB and 256 MiB. In the regression run, peak RSS grew from 10.58 to 19.78 MiB for encoding and from 7.53 to 7.61 MiB for decoding.
 
 At the largest sample count that fits in STREAMINFO (2³⁶ − 1), the Swift encoder streamed 68,719,476,735 bytes of signed 8-bit mono silence from stdin with verification enabled and 16,384-sample blocks. Peak encoder RSS was 24.80 MiB on the M5 Max. A separate `flac -t` verified the finished file and `metaflac --show-total-samples` reported 68,719,476,735.
+
+## Damaged-stream synchronization
+
+The level-two sine corruption matrix overwrites parts of encoded streams with repeated `0xff` bytes. The decoder previously tried to parse a frame at each of those bytes. A macOS process sample showed XCTest recording the thrown sync errors and bridging them to `NSError`. The isolated test reached 19.4 GiB peak RSS before it was stopped after 68.5 seconds, as measured by `/usr/bin/time -l` on the M5 Max.
+
+Checking the complete 15-bit sync code before invoking the frame parser let the same matrix finish in 190.3 seconds at 75.8 MiB peak RSS. The corpus verifier also matched the release decoder’s ordered recovery callbacks and output frames for all eight damaged inputs.
