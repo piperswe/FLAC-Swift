@@ -18,6 +18,10 @@ The first column below follows the release's [test inventory](https://github.com
 
 The playback-gain comparisons cover track and album gain, preamp, both limiters, noise shaping, selected ranges and multi-file dithering at 8, 16 and 24 bits in both containers. The scalar Linux check also compares 12- and 20-bit IETF files written to WAVE. An optimized arm64 C compiler can contract the filter operations and produce different dither samples.
 
+## Case inventory
+
+Run `python3 Tests/Reference/cases.py .build/reference/flac-1.5.0 --level 2 > .build/cases.tsv` to list the release source, line, case label, and corresponding Swift test. The inventory expands the generated-stream shell loops for the selected level and the numbered picture, cuesheet, ReplayGain and compression cases. Other parameterized source sites retain their loop variables. The reviewed [mapping](case-map.tsv) identifies direct ports and related tests with different assertions or inputs. Unmapped cases appear as `original only`. The release verifier checks each named Swift method exists and fails the translation check while entries remain related or unmapped.
+
 ## Interoperability
 
 The bundled nine native bitstreams come from the scalar Linux encoder. Another 36 cases cover 8-bit mono, 16-bit stereo, 24-bit four-channel and 32-bit stereo PCM at all presets and pass both cross-decodes and byte comparison. Nine advanced settings cover predictor search, precision, stereo modes, multiple windows, Rice partitions and Ogg with a fixed serial. Each compares one and four workers and checks the PCM in both directions. See [interoperability inputs](interoperability.py) and [advanced settings](advanced.py).

@@ -21,6 +21,9 @@ check() {
     echo "Running $name"
     if "$@" >"$FLAC_TEST_LOG_DIR/$name.log" 2>&1; then echo "PASS $name"; else failed+=("$name"); echo "FAIL $name"; fi
 }
+if ! python3 "$scripts/cases.py" "$ref/flac-1.5.0" --level "$FLAC__TEST_LEVEL" --require-complete >"$FLAC_TEST_LOG_DIR/cases.tsv"; then
+    failed+=("case-translations")
+fi
 check consumer swift run --package-path Examples --scratch-path "$(mktemp -d)/build" -c release roundtrip
 suffix=so
 if [[ $(uname -s) == Darwin ]]; then suffix=dylib; fi

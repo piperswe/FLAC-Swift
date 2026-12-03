@@ -40,4 +40,4 @@ The fast tests use bundled fixtures. Run `Tests/Reference/verify.sh` on macOS wi
 
 ## Licenses
 
-The codec, public headers and C++ wrappers use [Xiph's license](COPYING.Xiph). The command-line tools and grabbag-derived support use the [GPL](COPYING.GPL). ReplayGain analysis carries its [LGPL](COPYING.LGPL) notice. The [FDL](COPYING.FDL) covers upstream documentation. Upstream notices on copied files apply to those files.
+The codec, public headers and C++ wrappers use [Xiph's license](COPYING.Xiph). The command-line tools and grabbag-derived support use the [GPL](COPYING.GPL). ReplayGain analysis and synthesis carry their [LGPL](COPYING.LGPL) notice. The [FDL](COPYING.FDL) covers upstream documentation. Upstream notices on copied files apply to those files.
