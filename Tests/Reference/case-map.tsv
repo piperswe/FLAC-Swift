@@ -11,7 +11,6 @@ test/test_flac.sh	1259-1295	ported	FlacCommandTests/testFlacToFlacMetadata
 test/test_flac.sh	1353-1395	ported	FlacCommandTests/testFlacToFlacMetadata
 test/test_flac.sh	476-777	ported	RangeCommandTests/testSkipUntilAndCue
 test/test_flac.sh	858-1044	ported	RangeCommandTests/testSkipUntilAndCue
-test/test_flac.sh	150-375	related	UpstreamTests/testPCMContainerMatrix
 test/test_seeking.sh	95-153	ported	SeekTests/testReleaseSeekMatrix
 test/test_replaygain.sh	92-106	ported	UpstreamTests/testReplayGainFrequenciesAndHarmonics
 test/test_compression.sh	1-100	ported	GeneratedStreamTests/testNoisySineCompression
@@ -91,3 +90,15 @@ src/test_libFLAC/bitreader.c	122-203	ported	PrimitivesTests/testBitReaderLifetim
 src/test_libFLAC/bitreader.c	333-337	ported	PrimitivesTests/testBitReaderLifetimeAndReset
 src/test_libFLAC/endswap.c	39-140	ported	PrimitivesTests/testByteOrder
 src/test_libFLAC/md5.c	60-79	ported	PrimitivesTests/testMD5Finalization
+test/test_flac.sh	150-184	ported	ContainerCommandTests/testReleasePCMRoundTrips
+test/test_flac.sh	185-198	ported	FlacCommandTests/testForeignMetadataRoundTrips
+test/test_flac.sh	199-212	ported	ContainerCommandTests/testReleasePCMRoundTrips
+test/test_flac.sh	213-226	ported	FlacCommandTests/testForeignMetadataRoundTrips
+test/test_flac.sh	227-240	ported	ContainerCommandTests/testReleasePCMRoundTrips
+test/test_flac.sh	241-254	ported	FlacCommandTests/testForeignMetadataRoundTrips
+test/test_flac.sh	255-296	ported	ContainerCommandTests/testReleasePCMRoundTrips
+test/test_flac.sh	297-311	ported	FlacCommandTests/testForeignMetadataRoundTrips
+test/test_flac.sh	312-375	ported	ContainerCommandTests/testReleasePCMRoundTrips
+test/test_flac.sh	411-455	ported	ContainerCommandTests/testReleaseRangeFixtureConversions
+test/test_flac.sh	1250-1250	ported	FlacCommandTests/testFlacToFlacMetadata
+test/test_streams.sh	179-179	ported	ContainerCommandTests/testReleaseNoiseOnStandardIO
