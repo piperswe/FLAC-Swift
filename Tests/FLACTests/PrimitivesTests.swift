@@ -1,0 +1,121 @@
+// Test vectors from FLAC 1.5.0 src/test_libFLAC. See COPYING.GPL.
+import XCTest
+
+@testable import FLAC
+
+final class PrimitivesTests: XCTestCase {
+  func testUnalignedFields() throws {
+    let input = (0..<32).map { UInt8($0 * 8 + 7) }
+    var reader = BitReader(input)
+    var writer = BitWriter()
+    for width in [1, 2, 5, 8, 10, 4, 32, 4, 2, 8, 64, 12] {
+      try writer.put(reader.read(width), width)
+    }
+    XCTAssertEqual(writer.bytes, Array(input.prefix(19)))
+    XCTAssertEqual(reader.bit, 152)
+    XCTAssertEqual(CRC.frame(input.prefix(19)), 0x5e4c)
+    for start in 0..<8 {
+      for width in 1...64 {
+        var r = BitReader(input)
+        _ = try r.read(start)
+        let bits = try r.read(width)
+        var expected: UInt64 = 0
+        for bit in start..<start + width {
+          expected = expected << 1 | UInt64((input[bit / 8] >> (7 - bit % 8)) & 1)
+        }
+        XCTAssertEqual(bits, expected)
+      }
+    }
+  }
+  func testCodedFrameAndSampleNumbers() throws {
+    for n: UInt64 in [
+      0, 127, 128, 2047, 2048, 65535, 65536, 0x1fffff, 0x200000, 0x3ffffff, 0x4000000, 0x7fff_ffff,
+      0x8000_0000, 0xf_ffff_ffff,
+    ] {
+      var w = BitWriter()
+      w.codedNumber(n)
+      var r = BitReader(w.bytes)
+      XCTAssertEqual(try r.codedNumber(), n)
+      XCTAssertEqual(r.remaining, 0)
+    }
+  }
+  func testCRCPolynomials() {
+    func update8(_ crc: UInt8, _ byte: UInt8) -> UInt8 {
+      var v = crc ^ byte
+      for _ in 0..<8 { v = v << 1 ^ (v & 128 != 0 ? 7 : 0) }
+      return v
+    }
+    func update16(_ crc: UInt16, _ byte: UInt8) -> UInt16 {
+      var v = crc ^ UInt16(byte) << 8
+      for _ in 0..<8 { v = v << 1 ^ (v & 0x8000 != 0 ? 0x8005 : 0) }
+      return v
+    }
+    var data: [UInt8] = [0]
+    for i in 1..<32768 { data.append(update8(data.last!, UInt8(truncatingIfNeeded: i))) }
+    var c8: UInt8 = 0
+    var c16: UInt16 = 0
+    XCTAssertEqual(CRC.header([UInt8]()), 0)
+    XCTAssertEqual(CRC.frame([UInt8]()), 0)
+    for (i, b) in data.enumerated() {
+      c8 = update8(c8, b)
+      c16 = update16(c16, b)
+      if i < 256 || i.nonzeroBitCount == 1 || i % 4096 == 4095 {
+        XCTAssertEqual(CRC.header(data.prefix(i + 1)), c8)
+        XCTAssertEqual(CRC.frame(data.prefix(i + 1)), c16)
+      }
+    }
+  }
+  func testMD5Accumulate() {
+    var seed: UInt32 = 0x1234_5679
+    let signal = (0..<8).map { _ in
+      (0..<64).map { _ -> Int32 in
+        seed = seed &* 1_103_515_245 &+ 12345
+        return Int32(bitPattern: seed)
+      }
+    }
+    let digests = [
+      "c19a5beb578f26ebfb347cef04316d7d",
+      "d47890d3a9174e76ca4d272098368b2e",
+      "5a4bd6aca17084197c0dfb5ba97bcb54",
+      "79d57a32060bfe46a3e7bac5f7486f50",
+      "89accf91f18ceaab461274bc4e82be7d",
+      "b917165bd81cc84e5a28fbba87747644",
+      "ec6392ca4f6b9eb19fec3b2c1530fd2a",
+      "054dfdb89d8aa2dd2647c6fb4f23676d",
+      "ad05daf37aa194db0c6106b294396ca9",
+      "8bcc414de9e3c261618a8b22c64eaca7",
+      "8ace97c186aebc73888b355a3733f9cf",
+      "6959e83829808021b1d2baf628d66a83",
+      "614075ef22f10fa6086c88ff2c4e980b",
+      "a0773a594abfd05ccce3b9832bf3df1a",
+      "dbd7f1821360427c84e6cf30aba264f1",
+      "4a9aad530574b11cb8d4ae7813f62a11",
+      "ccca44c054e2c9ba9932c965f33e4434",
+      "40386addde89103c8eecdf15534c2c92",
+      "c8950a7c1730c0ac8e34db7976647c6e",
+      "3f06118a8d80b54f8bb58eb3273e41e8",
+      "61e4bdb1c02ff44c6e095abd90188b62",
+      "47e76e3b1886601b0962c6c97c4c03b5",
+      "7057bf67660fe30a6cd29766a2d2e479",
+      "aa3fc7f57aa546f7eae3d51aa462befa",
+      "7c8dd28cfd91bb776f0ef0391f39c4ac",
+      "fbab183f1e1da577e05cea456f64a464",
+      "e3ac3350c1b193fbca4b15cb2dcdd5ef",
+      "10fb0283760de5d23bb14c783b73f71a",
+      "657be592e21c953ed72f64a086ec1aed",
+      "9d048fa4ea10ecb8a388e25d3ce2fb94",
+      "5ad3d2756afaa742f3bf0ebc902af85f",
+      "76e1e5f6e3440829ae7919eba857162a",
+    ]
+    for channels in 1...8 {
+      let interleaved = (0..<64).flatMap { i in signal.prefix(channels).map { $0[i] } }
+      for bytes in 1...4 {
+        var checksum = PCMChecksum()
+        checksum.append(interleaved, depth: bytes * 8)
+        XCTAssertEqual(
+          checksum.digest().map { String(format: "%02x", $0) }.joined(),
+          digests[(channels - 1) * 4 + bytes - 1])
+      }
+    }
+  }
+}

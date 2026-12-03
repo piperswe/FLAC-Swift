@@ -1,0 +1,542 @@
+import FLAC
+import FLACToolSupport
+import Foundation
+
+struct Command {
+  enum Mode { case encode, decode, test, analyze }
+  var mode = Mode.encode
+  var replayGain = false, deleteInput = false, preserveTime = true, cueSeekpoints = true
+  var pictures: [Picture] = []
+  var followLinks = false, ignoreChunkSizes = false
+  var waveExtensible: Bool?
+  var residualText = false
+  var decodeSerial: UInt32?
+  var raw = false, force = false, stdout = false, ogg = false, verify = false
+  var channels: Int?, depth: Int?, rate: Int?, little: Bool?, signed: Bool?
+  var level = 5, blockSize: Int?, threads = 1, lpc: Int?, partitions: Int?, precision: Int?
+  var exhaustive = false, midSide: Bool?, loose = false
+  var serial: UInt32 = 0, padding = 8192, skipText: String?, until: String?, output: String?,
+    kind: String?
+  var tags: [String] = [], inputs: [String] = []
+  var seektable = true, channelMap = true, keepForeign = false, precisionSearch = false
+  var explicitPadding = false, limitMinimumBitrate = false
+  var outputPrefix: String?, cueFile: String?, cueRange: String?
+  var seekSpecifications: [String] = []
+  var inputSize: Int?, minimumPartition: Int?, apodization: String?
+  var allowVerbatim = true, allowConstant = true, allowFixed = true, recover = false
+  init(_ arguments: [String]) throws {
+    let arguments = arguments.flatMap { arg -> [String] in
+      if arg.count > 2, arg.first == "-", let flag = arg.dropFirst().first,
+        "jlrbqAPSTo".contains(flag)
+      {
+        return ["-" + String(flag), String(arg.dropFirst(2))]
+      }
+      return [arg]
+    }
+    var i = 0
+    while i < arguments.count {
+      let argument = arguments[i]
+      i += 1
+      if argument == "--" {
+        inputs += arguments[i...]
+        break
+      }
+      if argument == "-" || !argument.hasPrefix("-") {
+        inputs.append(argument)
+        continue
+      }
+      let pair = argument.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+      let name = String(pair[0])
+      func value() throws -> String {
+        if pair.count == 2 { return String(pair[1]) }
+        guard i < arguments.count else { throw FLACError.invalid("missing value for " + name) }
+        defer { i += 1 }
+        return arguments[i]
+      }
+      func number() throws -> Int {
+        guard let n = Int(try value()), n >= 0 else { throw FLACError.invalid(name) }
+        return n
+      }
+      switch name {
+      case "--version", "-v":
+        print("flac 1.5.0")
+        exit(0)
+      case "--help", "-h":
+        print("Usage: flac [-d | -t] [-0 ... -8] [-f] [-c | -o FILE] [--ogg] [--verify] INPUT ...")
+        exit(0)
+      case "--no-adaptive-mid-side": loose = false
+      case "--no-force": force = false
+      case "--no-exhaustive-model-search": exhaustive = false
+      case "--no-verify": verify = false
+      case "--no-ogg": ogg = false
+      case "--no-decode-through-errors": recover = false
+      case "--no-qlp-coeff-prec-search": precisionSearch = false
+      case "--no-keep-foreign-metadata": keepForeign = false
+      case "--delete-input-file": deleteInput = true
+      case "--no-delete-input-file": deleteInput = false
+      case "--preserve-modtime": preserveTime = true
+      case "--no-preserve-modtime": preserveTime = false
+      case "--cued-seekpoints": cueSeekpoints = true
+      case "--no-cued-seekpoints": cueSeekpoints = false
+      case "--replay-gain": replayGain = true
+      case "--no-replay-gain": replayGain = false
+      case "--picture": pictures.append(try readPicture(value()))
+      case "--tag-from-file":
+        let pair = try value().split(separator: "=", maxSplits: 1)
+        guard pair.count == 2,
+          let contents = String(bytes: try readBytes(String(pair[1])), encoding: .utf8)
+        else {
+          throw FLACError.invalid("tag file")
+        }
+        tags.append(String(pair[0]) + "=" + contents)
+      case "--analyze", "-a": mode = .analyze
+      case "--force-legacy-wave-format": waveExtensible = false; kind = "wav"
+      case "--force-extensible-wave-format": waveExtensible = true; kind = "wav"
+      case "--decode-chained-stream": followLinks = true
+      case "--ignore-chunk-sizes": ignoreChunkSizes = true
+      case "--no-ignore-chunk-sizes": ignoreChunkSizes = false
+      case "--residual-text": residualText = true
+      case "--no-residual-text": residualText = false
+      case "--decode", "-d": mode = .decode
+      case "--test", "-t": mode = .test
+      case "--force", "-f": force = true
+      case "--stdout", "-c": stdout = true
+      case "--silent", "-s", "--totally-silent", "--no-error-on-compression-fail", "--lax": break
+      case "--decode-through-errors", "-F": recover = true
+      case "--limit-min-bitrate": limitMinimumBitrate = true
+      case "--input-size": inputSize = try number()
+      case "--channel-map":
+        guard try value() == "none" else { throw FLACError.invalid(name) }
+        channelMap = false
+      case "--keep-foreign-metadata", "--keep-foreign-metadata-if-present": keepForeign = true
+      case "--qlp-coeff-prec-search", "--qlp-coeff-precision-search", "-p": precisionSearch = true
+      case "--disable-verbatim-subframes": allowVerbatim = false
+      case "--disable-constant-subframes": allowConstant = false
+      case "--disable-fixed-subframes": allowFixed = false
+      case "--apodization", "-A": apodization = (apodization.map { $0 + ";" } ?? "") + (try value())
+      case "--seekpoint", "-S":
+        let v = try value()
+        if v == "-" {
+          seektable = false
+        } else {
+          seekSpecifications.append(v)
+          seektable = true
+        }
+      case "--cuesheet": cueFile = try value()
+      case "--cue": cueRange = try value()
+      case "--force-raw-format": raw = true
+      case "--force-aiff-c-sowt-format": kind = "sowt"
+      case "--force-aiff-format": kind = "aiff"
+      case "--force-aiff-c-none-format", "--force-aiff-c-format": kind = "aifc"
+      case "--force-rf64-format": kind = "rf64"
+      case "--force-wave64-format": kind = "w64"
+      case "--ogg": ogg = true
+      case "--verify", "-V": verify = true
+      case "--exhaustive-model-search", "-e": exhaustive = true
+      case "--mid-side", "-m": midSide = true
+      case "--adaptive-mid-side", "-M":
+        midSide = true
+        loose = true
+      case "--no-mid-side": midSide = false
+      case "--no-seektable": seektable = false
+      case "--no-padding": padding = -1
+      case "--padding", "-P":
+        padding = try number()
+        explicitPadding = true
+      case "--fast": level = 0
+      case "--best": level = 8
+      case "--compression-level-0", "--compression-level-1", "--compression-level-2",
+        "--compression-level-3",
+        "--compression-level-4", "--compression-level-5", "--compression-level-6",
+        "--compression-level-7", "--compression-level-8":
+        level = Int(name.suffix(1))!
+      case "--channels": channels = try number()
+      case "--bps": depth = try number()
+      case "--sample-rate": rate = try number()
+      case "--blocksize", "-b": blockSize = try number()
+      case "--threads", "-j": threads = try number()
+      case "--max-lpc-order", "-l": lpc = try number()
+      case "--rice-partition-order", "-r":
+        let range = try value().components(separatedBy: ",")
+        guard let upper = range.last.flatMap(Int.init), range.count <= 2 else {
+          throw FLACError.invalid(name)
+        }
+        partitions = upper
+        minimumPartition = range.count == 2 ? Int(range[0]) : 0
+      case "--qlp-coeff-precision", "-q": precision = try number()
+      case "--serial-number":
+        guard let n = Int32(try value()) else { throw FLACError.invalid(name) }
+        serial = UInt32(bitPattern: n)
+        decodeSerial = serial
+      case "--sign":
+        let v = try value()
+        guard ["signed", "unsigned"].contains(v) else { throw FLACError.invalid(name) }
+        signed = v == "signed"
+      case "--endian":
+        let v = try value()
+        guard ["little", "big"].contains(v) else { throw FLACError.invalid(name) }
+        little = v == "little"
+      case "--skip": skipText = try value()
+      case "--until": until = try value()
+      case "--output-prefix": outputPrefix = try value()
+      case "--output-name", "-o": output = try value()
+      case "--tag", "-T":
+        let v = try value()
+        guard v.contains("=") else { throw FLACError.invalid(name) }
+        tags.append(v)
+      default:
+        if name.count == 2, let n = Int(name.dropFirst()), (0...8).contains(n) {
+          level = n
+        } else if name.hasPrefix("-"), !name.hasPrefix("--"),
+          name.dropFirst().allSatisfy({ "adfcstV".contains($0) })
+        {
+          for flag in name.dropFirst() {
+            switch flag {
+            case "a": mode = .analyze
+            case "d": mode = .decode
+            case "t": mode = .test
+            case "c": stdout = true
+            case "f": force = true
+            case "V": verify = true
+            default: break
+            }
+          }
+        } else {
+          throw FLACError.unsupported(argument)
+        }
+      }
+    }
+    if followLinks && (mode == .encode || skipText != nil || until != nil || cueRange != nil || recover) {
+      throw FLACError.invalid("incompatible chained-stream options")
+    }
+    if inputs.isEmpty { print("Usage: flac [OPTIONS] FILE ..."); exit(0) }
+    if replayGain
+      && (mode != .encode || stdout || output == "-" || ogg
+        || (inputs.contains("-") && output == nil))
+    {
+      throw FLACError.invalid("ReplayGain requires native FLAC file output")
+    }
+    guard inputs.count == 1 || output == nil else {
+      throw FLACError.invalid("one output name for multiple files")
+    }
+  }
+  func encoderOptions() throws -> EncoderOptions {
+    var options = try EncoderOptions(level: level)
+    options.blockSize = blockSize ?? options.blockSize
+    options.threads = threads
+    options.maximumLPCOrder = lpc ?? options.maximumLPCOrder
+    options.maximumPartitionOrder = partitions ?? options.maximumPartitionOrder
+    options.coefficientPrecision = precision ?? options.coefficientPrecision
+    options.allowVerbatim = allowVerbatim
+    options.allowConstant = allowConstant
+    options.allowFixed = allowFixed
+    options.searchCoefficientPrecision = precisionSearch
+    options.minimumPartitionOrder = minimumPartition ?? 0
+    if let spec = apodization { options.setApodization(spec) }
+    options.limitMinimumBitrate = limitMinimumBitrate
+    options.verify = verify
+    options.exhaustiveModelSearch = exhaustive
+    if let midSide {
+      options.midSide = midSide
+      options.looseMidSide = loose
+    }
+    return options
+  }
+
+  func run(_ file: String) throws -> String? {
+    if mode == .analyze { return try analyze(file) }
+    if mode == .encode, file == "-", let channels, let depth, let rate, let little, let signed,
+      skipText == nil, until == nil, cueFile == nil, !keepForeign
+    {
+      let format = try PCMFormat(sampleRate: rate, channels: channels, bitsPerSample: depth)
+      try encodeStream(
+        input: .standardInput, byteCount: inputSize, format: format, little: little, signed: signed,
+        destination: stdout ? "-" : output ?? "-")
+      return stdout ? "-" : output ?? "-"
+    }
+    if mode == .encode, file != "-", !stdout, output != "-", !raw, inputSize == nil,
+      skipText == nil, until == nil, cueFile == nil, !keepForeign
+    {
+      let url = URL(fileURLWithPath: file)
+      // File-backed input lets the parser skip arbitrarily large audio chunks.
+      let data = try Data(contentsOf: url, options: .mappedIfSafe)
+      if ["RIFF", "RF64", "riff", "FORM"].contains(String(decoding: data.prefix(4), as: UTF8.self))
+      {
+        let region = try pcmRegion(data, ignoreChunkSizes: ignoreChunkSizes)
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        try input.seek(toOffset: UInt64(region.range.lowerBound))
+        let base =
+          outputPrefix.map { $0 + url.deletingPathExtension().lastPathComponent }
+          ?? url.deletingPathExtension().path
+        try encodeStream(
+          input: input, byteCount: region.range.count, format: region.format, little: region.little,
+          signed: region.signed, destination: output ?? base + (ogg ? ".oga" : ".flac"))
+        return output ?? base + (ogg ? ".oga" : ".flac")
+      }
+    }
+    if mode == .decode, file != "-", inputSize == nil, !keepForeign, skipText == nil, until == nil,
+      cueRange == nil
+    {
+      let base = (file as NSString).deletingPathExtension
+      let stem = outputPrefix.map { $0 + (base as NSString).lastPathComponent } ?? base
+      let destination = stdout ? "-" : output ?? stem + (raw ? ".raw" : ".wav")
+      let ext = (destination as NSString).pathExtension.lowercased()
+      if raw
+        || (destination != "-" && kind == nil
+          && !["aiff", "aif", "aifc", "w64", "rf64"].contains(ext))
+      {
+        try decodeStream(file: file, destination: destination)
+        return destination
+      }
+    }
+    if mode == .test && file != "-" && !recover {
+      try FLACDecoder.decode(file: URL(fileURLWithPath: file), serialNumber: decodeSerial, followLinks: followLinks) { _ in }
+      return nil
+    }
+    let bytes: [UInt8]
+    if let inputSize {
+      let handle =
+        file == "-"
+        ? FileHandle.standardInput : try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+      defer { if file != "-" { try? handle.close() } }
+      var data = Data()
+      while data.count < inputSize {
+        guard let more = try handle.read(upToCount: min(65536, inputSize - data.count)),
+          !more.isEmpty
+        else { throw FLACError.truncated }
+        data.append(more)
+      }
+      bytes = Array(data)
+    } else {
+      bytes = try readBytes(file)
+    }
+    let suffix = (file as NSString).pathExtension.lowercased()
+    let inputFLAC = bytes.starts(with: Array("fLaC".utf8)) || bytes.starts(with: Array("OggS".utf8))
+    var audio: PCMAudio
+    var sourceBlocks: [MetadataBlock] = []
+    if mode != .encode || inputFLAC {
+      var initial: PCMFormat?
+      var samples: [Int32] = []
+      let decoder = FLACDecoder(
+        recoverErrors: recover, serialNumber: decodeSerial, followLinks: followLinks,
+        onMetadata: { header in
+          if initial == nil {
+            initial = header.streamInfo.format
+            sourceBlocks = header.blocks
+          }
+        }
+      ) { frame in
+        if mode != .test {
+          guard initial == frame.format else {
+            throw FLACError.unsupported("changing PCM output format")
+          }
+          samples += frame.samples
+        }
+      }
+      try decoder.feed(bytes)
+      try decoder.finish()
+      if mode == .test { return nil }
+      guard let initial else { throw FLACError.invalid("missing format") }
+      audio = PCMAudio(format: initial, samples: samples)
+    } else if raw || suffix == "raw" {
+      guard let channels, let depth, let rate, let little, let signed else {
+        throw FLACError.invalid("raw PCM requires channels, bps, sample-rate, endian and sign")
+      }
+      audio = try readRaw(
+        bytes, format: PCMFormat(sampleRate: rate, channels: channels, bitsPerSample: depth),
+        little: little, signed: signed)
+    } else {
+      audio = try readPCMFile(bytes, ignoreChunkSizes: ignoreChunkSizes)
+    }
+    func samplePosition(_ text: String) throws -> Int {
+      let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+      if parts.count == 1, let n = Int(text) { return n }
+      guard parts.count == 2, let minutes = Int(parts[0]), let seconds = Double(parts[1]),
+        seconds >= 0, seconds < 60
+      else { throw FLACError.invalid("time specification " + text) }
+      let samples = (Double(minutes.magnitude) * 60 + seconds) * Double(audio.format.sampleRate)
+      guard samples.isFinite, samples < Double(Int.max) else {
+        throw FLACError.invalid("time out of range")
+      }
+      return text.hasPrefix("-") ? -Int(samples) : Int(samples)
+    }
+    var skip = try skipText.map(samplePosition) ?? 0
+    let length = audio.samples.count / audio.format.channels
+    guard skip >= 0 && skip <= length else { throw FLACError.invalid("skip") }
+    var end = length
+    if let until {
+      let n = try samplePosition(until)
+      if until.hasPrefix("+") {
+        guard n <= length - skip else { throw FLACError.invalid("until") }
+        end = skip + n
+      } else if until.hasPrefix("-") {
+        end = length + n
+      } else if n != 0 {
+        end = n
+      }
+    }
+    if let cueRange {
+      guard skipText == nil && until == nil,
+        case .cueSheet(let cue) = sourceBlocks.first(where: { $0.type == 5 })
+      else { throw FLACError.invalid("cue range") }
+      let range = cueRange.components(separatedBy: "-")
+      guard range.count <= 2 else { throw FLACError.invalid(cueRange) }
+      let points: [(Int, UInt64)] = cue.tracks.flatMap { track in
+        track.indices.map { (Int(track.number) * 256 + Int($0.number), track.offset &+ $0.offset) }
+      }
+      func offset(_ spec: String, lower: Bool) throws -> Int {
+        if spec.isEmpty { return lower ? 0 : length }
+        let parts = spec.components(separatedBy: ".")
+        guard parts.count == 2, let track = UInt8(parts[0]), let index = UInt8(parts[1]) else {
+          throw FLACError.invalid(cueRange)
+        }
+        let key = Int(track) * 256 + Int(index)
+        let n =
+          lower
+          ? points.last(where: { $0.0 <= key })?.1 ?? 0
+          : points.first(where: { $0.0 >= key })?.1 ?? UInt64(length)
+        guard n <= UInt64(length) else { throw FLACError.invalid("cue offset") }
+        return Int(n)
+      }
+      skip = try offset(range[0], lower: true)
+      if range.count == 2 { end = try offset(range[1], lower: false) }
+    }
+    guard skip <= end, end <= length else { throw FLACError.invalid("sample range") }
+    if skip != 0 || end != length {
+      let c = audio.format.channels
+      audio = PCMAudio(format: audio.format, samples: Array(audio.samples[(skip * c)..<(end * c)]))
+    }
+    let foreign: (kind: String, bytes: [UInt8])?
+    if keepForeign && mode == .decode {
+      foreign = try restoreForeignMetadata(FLACMetadata(bytes).blocks, audio: audio)
+    } else {
+      foreign = nil
+    }
+    let destinationSuffix = output.map { ($0 as NSString).pathExtension.lowercased() } ?? ""
+    let pcmKind =
+      kind
+      ?? (["aiff", "aif", "aifc", "w64", "rf64"].contains(destinationSuffix)
+        ? destinationSuffix : "wav")
+    let ext =
+      mode == .encode
+      ? (ogg ? "oga" : "flac")
+      : (raw ? "raw" : foreign?.kind ?? (pcmKind == "sowt" ? "aifc" : pcmKind))
+    let destination =
+      stdout
+      ? "-"
+      : output
+        ?? (file == "-"
+          ? "-"
+          : (outputPrefix.map {
+            $0 + ((file as NSString).lastPathComponent as NSString).deletingPathExtension
+          } ?? (file as NSString).deletingPathExtension) + "." + ext)
+    let result: [UInt8]
+    if mode == .encode {
+      let options = try encoderOptions()
+      var blocks: [MetadataBlock] = []
+      let sampleCount = audio.samples.count / audio.format.channels
+      let cue: CueSheet?
+      if let cueFile {
+        let f = audio.format
+        cue = try readCueSheet(
+          String(decoding: readBytes(cueFile), as: UTF8.self), sampleRate: f.sampleRate,
+          cd: f.sampleRate == 44100 && f.bitsPerSample == 16 && f.channels <= 2,
+          leadOut: UInt64(sampleCount))
+      } else {
+        cue = nil
+      }
+      if seektable && !ogg && sampleCount > 0 {
+        var specs = seekSpecifications.isEmpty ? ["10s"] : seekSpecifications
+        if cueSeekpoints, let cue {
+          specs += cue.tracks.dropLast().flatMap { t in
+            t.indices.filter { $0.number == 1 }.map { String(t.offset + $0.offset) }
+          }
+        }
+        blocks.append(
+          try .seekTable(
+            seekTemplate(specs, samples: sampleCount, sampleRate: audio.format.sampleRate)))
+      }
+      if let cue { blocks.append(.cueSheet(cue)) }
+      blocks.append(.comments(vendor: "", fields: tags))
+      if keepForeign { blocks += try foreignMetadata(bytes) }
+      if padding >= 0 { blocks.append(.padding(padding)) }
+      if inputFLAC {
+        let preserveTime = skip == 0 && end == length
+        var retained = sourceBlocks.filter { block in
+          switch block {
+          case .padding: return false
+          case .comments: return tags.isEmpty
+          case .cueSheet(let old):
+            return cue == nil && old.tracks.last?.offset == UInt64(sampleCount)
+          case .seekTable: return seektable && seekSpecifications.isEmpty && preserveTime
+          default: return true
+          }
+        }
+        if !tags.isEmpty || !retained.contains(where: { $0.type == 4 }) {
+          retained.insert(.comments(vendor: "", fields: tags), at: 0)
+        }
+        if let cue { retained.insert(.cueSheet(cue), at: 0) }
+        if let seek = blocks.first(where: { $0.type == 3 }),
+          !retained.contains(where: { $0.type == 3 })
+        {
+          retained.insert(seek, at: 0)
+        }
+        if padding >= 0 {
+          let sizes = sourceBlocks.compactMap { b -> Int? in
+            if case .padding(let n) = b { return n }
+            return nil
+          }
+          let size = explicitPadding || sizes.isEmpty ? padding : min(0xffffff, sizes.reduce(0, +))
+          if size > 0 { retained.append(.padding(size)) }
+        }
+        blocks = retained
+      }
+      if !pictures.isEmpty {
+        blocks.insert(
+          contentsOf: pictures.map(MetadataBlock.picture),
+          at: blocks.firstIndex(where: { $0.type == 1 }) ?? blocks.count)
+      }
+      result = try FLACEncoder.encode(
+        audio.samples, format: audio.format, options: options,
+        container: ogg ? .ogg(serialNumber: serial) : .native, metadata: blocks)
+    } else if let foreign {
+      result = foreign.bytes
+    } else if raw {
+      guard let little, let signed else {
+        throw FLACError.invalid("raw output requires endian and sign")
+      }
+      result = writeRaw(audio, little: little, signed: signed)
+    } else {
+      result = try writePCMFile(audio, kind: pcmKind, channelMap: channelMap, waveExtensible: waveExtensible)
+    }
+    try writeBytes(result, to: destination, force: force)
+    return destination
+  }
+}
+do {
+  let command = try Command(Array(CommandLine.arguments.dropFirst()))
+  var outputs: [(input: String, output: String)] = []
+  for file in command.inputs {
+    if let destination = try command.run(file) { outputs.append((file, destination)) }
+  }
+  if command.replayGain { try writeGains(outputs.map(\.output)) }
+  for pair in outputs where pair.input != "-" {
+    let input = URL(fileURLWithPath: pair.input)
+    let output = URL(fileURLWithPath: pair.output)
+    if pair.output != "-", command.preserveTime,
+      let date = try input.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+    {
+      try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: output.path)
+    }
+    if command.deleteInput && command.mode != .analyze
+      && input.standardizedFileURL != output.standardizedFileURL
+    {
+      try FileManager.default.removeItem(at: input)
+    }
+  }
+} catch {
+  FileHandle.standardError.write(Data("flac: \(error)\n".utf8))
+  exit(1)
+}

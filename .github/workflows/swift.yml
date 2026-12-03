@@ -1,0 +1,20 @@
+name: Swift package
+on: [push, pull_request]
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -c release
+      - run: swift test -c release --package-path Native
+      - run: swift run --package-path Examples roundtrip
+      - run: Tests/Reference/apple-simulators.sh
+  linux:
+    runs-on: ubuntu-24.04
+    container: swift@sha256:e38e277944fab5b019177455679ffc4fdb2b19dd7eecf37698e5b6c5e58a1710
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -c release
+      - run: swift test -c release --package-path Native
+      - run: swift run --package-path Examples roundtrip

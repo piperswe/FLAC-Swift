@@ -1,0 +1,4 @@
+module CFLAC {
+    header "FLAC/all.h"
+    export *
+}

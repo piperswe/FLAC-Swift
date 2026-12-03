@@ -1,0 +1,5 @@
+module FLACXX {
+    requires cplusplus
+    header "FLAC++/all.h"
+    export *
+}

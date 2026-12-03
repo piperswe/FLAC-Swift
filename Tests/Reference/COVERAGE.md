@@ -1,0 +1,25 @@
+# FLAC 1.5.0 verification
+
+The release archive SHA-256 is `f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920`. The reference build scripts check the FLAC and libogg archives before extraction. The amd64 Swift image is pinned by digest. The Linux reference uses clang with `-O2 -ffp-contract=off -fno-vectorize -fno-slp-vectorize`, disables hand-written assembler, and requires Ogg support in the generated configuration. See [reference configuration](linux-reference.sh) and [baseline hashes](linux-x86_64.sha256).
+
+The first column below follows the release's [test inventory](https://github.com/xiph/flac/blob/1.5.0/test/Makefile.am). The shell drivers run in disposable directories. The public C and C++ drivers retain their original test objects and link to the SwiftPM libraries. Their private bitreader, bitwriter, checksum and grabbag helper objects come from the release. The Swift tests exercise the port's own implementations.
+
+| Driver | Upstream cases exercised in Swift | Independent check |
+| --- | --- | --- |
+| libFLAC | `PrimitivesTests` covers CRC, bit coding and the MD5 accumulation vectors. `NativeTests/FormatTests` transcribes each rate, subset, comment name, sized value, NUL-terminated value and complete comment entry from `format.c`. `CodecTests` and `StreamingTests` cover encode/decode, chunking, finalization, checksums and metadata. | Original `test_libFLAC`, relinked with `libFLACC`. |
+| libFLAC++ | `WrapperMetadataTests` constructs C++ STREAMINFO, PADDING and APPLICATION objects from Swift and checks copy independence. | Original `test_libFLAC++` and original encode/decode clients, linked with `libFLACXX` and `libFLACC`. |
+| grabbag | `CueTests.testGrabbagCases` checks every cuesheet input, exact error/line and positive round trip. `testGrabbagPictures` exercises the expected results in `picture.ok`. The original fixture filenames identify individual cases. | Original picture and cuesheet drivers and their expected output. |
+| flac | `UpstreamTests.testPCMContainerMatrix` checks channel count, bit depth, sample count, container and byte order. `FlacCommandTests` transcribes all fractional-block lengths, `case00a` through `case04e`, UTF-8 filenames, and the foreign-metadata round trips. The release covers `case04f` through `case03c`. | Original `test_flac.sh`, including sample ranges, cues, multithreading and the three 36-bit sample-count boundaries at level 2. |
+| metaflac | `MetadataCommandTests.testReleaseCases00Through67` executes the numbered command sequence and compares the release's expected outputs. | Original `test_metaflac.sh`, including binary exports and invalid operations. |
+| ReplayGain | `UpstreamTests.testReplayGainFrequenciesAndHarmonics` generates the five-second 1 kHz tone and checks all 15 expected gain values, including the 96 kHz and 192 kHz harmonics. | Original `test_replaygain.sh` runs scanning and tagging through the tools. |
+| seeking | `SeekTests.testReleaseSeekMatrix` checks tiny/small streams, with/without seek points, unknown lengths, Ogg links and a cross-link read. The extended matrix uses 10,000 seeks for the larger inputs. | Original `test_seeking`, relinked against the Swift library and used by the shell driver. |
+| generated streams | `GeneratedStreamTests` transcribes short streams 01–04, all seven full-scale deflection patterns at four depths, wasted bits, sine 00–04 and 10–19, block sizes 16–33, LPC order/disable/window variations, frame headers, corruption/recovery and noise matrices. Noise uses a fixed seed. Set `FLAC_SWIFT_TEST_LEVEL` to 0, 1 or 2 to exercise the release-sized inputs and level-dependent configurations. | Original `test_streams.sh` with the release's own generator. |
+| compression | `GeneratedStreamTests.testNoisySineCompression` ports the release generator and adjacent-size allowance for presets 0–8. Extended tests use the original 300-second signal. `CodecTests` additionally requires exact bytes at every preset. | Original `test_compression.sh`. |
+
+## Interoperability
+
+The bundled nine native bitstreams come from the scalar Linux encoder. Another 36 cases cover 8-bit mono, 16-bit stereo, 24-bit four-channel and 32-bit stereo PCM at all presets and pass both cross-decodes and byte comparison. Nine advanced settings cover predictor search, precision, stereo modes, multiple windows, Rice partitions and Ogg with a fixed serial. Each compares one and four workers and checks the PCM in both directions. See [interoperability inputs](interoperability.py) and [advanced settings](advanced.py).
+
+The IETF corpus is pinned at `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`. The decoder checks the frame CRCs and available stream MD5s for all 64 subset and 11 uncommon files. The 11 faulty files must produce a normal error exit. See the [corpus runner](testbench.py).
+
+The Swift translation of the public-client suites and some CLI case families is partial. Relinking and running the original programs provides independent behavioral coverage. A version-tagged downstream Ogg dependency and passing extended runs remain release criteria.

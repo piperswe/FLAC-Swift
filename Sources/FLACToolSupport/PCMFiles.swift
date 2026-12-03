@@ -1,0 +1,310 @@
+// PCM container I/O for the FLAC command-line tools. See COPYING.GPL.
+import FLAC
+import Foundation
+
+public struct PCMAudio {
+  public let format: PCMFormat
+  public let samples: [Int32]
+  public init(format: PCMFormat, samples: [Int32]) {
+    self.format = format
+    self.samples = samples
+  }
+}
+
+private func integer<B: RandomAccessCollection>(_ bytes: B, _ offset: Int, _ n: Int, little: Bool)
+  throws -> UInt64 where B.Element == UInt8, B.Index == Int
+{
+  guard offset >= 0, n <= bytes.count - offset else { throw FLACError.truncated }
+  var value: UInt64 = 0
+  for i in 0..<n { value |= UInt64(bytes[offset + i]) << (8 * (little ? i : n - 1 - i)) }
+  return value
+}
+private func packed<T: BinaryInteger>(_ value: T, _ n: Int, little: Bool) -> [UInt8] {
+  (0..<n).map { UInt8(truncatingIfNeeded: value >> (8 * (little ? $0 : n - 1 - $0))) }
+}
+
+public func readRaw(_ bytes: [UInt8], format: PCMFormat, little: Bool, signed: Bool) throws
+  -> PCMAudio
+{
+  let width = (format.bitsPerSample + 7) / 8
+  guard bytes.count % (width * format.channels) == 0 else {
+    throw FLACError.invalid("incomplete PCM frame")
+  }
+  var samples: [Int32] = []
+  samples.reserveCapacity(bytes.count / width)
+  for i in stride(from: 0, to: bytes.count, by: width) {
+    var raw = UInt32(try integer(bytes, i, width, little: little))
+    if !signed { raw ^= 1 << (width * 8 - 1) }
+    samples.append(Int32(bitPattern: raw << (32 - width * 8)) >> (32 - format.bitsPerSample))
+  }
+  return PCMAudio(format: format, samples: samples)
+}
+public func writeRaw(_ audio: PCMAudio, little: Bool, signed: Bool) -> [UInt8] {
+  let depth = audio.format.bitsPerSample
+  let width = (depth + 7) / 8
+  var bytes: [UInt8] = []
+  bytes.reserveCapacity(width * audio.samples.count)
+  for sample in audio.samples {
+    var raw = UInt32(bitPattern: sample) << (width * 8 - depth)
+    if !signed { raw ^= 1 << (width * 8 - 1) }
+    for i in 0..<width {
+      bytes.append(UInt8(truncatingIfNeeded: raw >> (8 * (little ? i : width - 1 - i))))
+    }
+  }
+  return bytes
+}
+
+private let wave64RiffTail: [UInt8] = [
+  0x2e, 0x91, 0xcf, 0x11, 0xa5, 0xd6, 0x28, 0xdb, 0x04, 0xc1, 0, 0,
+]
+private let wave64Tail: [UInt8] = [
+  0xf3, 0xac, 0xd3, 0x11, 0x8c, 0xd1, 0, 0xc0, 0x4f, 0x8e, 0xdb, 0x8a,
+]
+private let pcmGUID: [UInt8] = [1, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113]
+
+public struct PCMFileRegion {
+  public let format: PCMFormat
+  public let little, signed: Bool
+  public let range: Range<Int>
+}
+
+public func readPCMFile(_ bytes: [UInt8], ignoreChunkSizes: Bool = false) throws -> PCMAudio {
+  let region = try pcmRegion(bytes, ignoreChunkSizes: ignoreChunkSizes)
+  return try readRaw(
+    Array(bytes[region.range]), format: region.format, little: region.little, signed: region.signed)
+}
+
+public func pcmRegion<B: RandomAccessCollection>(_ bytes: B, ignoreChunkSizes: Bool = false) throws -> PCMFileRegion
+where B.Element == UInt8, B.Index == Int {
+  guard bytes.startIndex == 0 else { throw FLACError.invalid("PCM input offset") }
+  func id(_ at: Int) -> String { String(decoding: bytes.dropFirst(at).prefix(4), as: UTF8.self) }
+  let aiff = id(0) == "FORM"
+  let w64 = id(0) == "riff"
+  let rf64 = id(0) == "RF64"
+  guard
+    aiff
+      ? ["AIFF", "AIFC"].contains(id(8))
+      : w64
+        ? id(24) == "wave" && bytes[4..<16].elementsEqual(wave64RiffTail)
+        : (id(0) == "RIFF" || rf64) && id(8) == "WAVE"
+  else { throw FLACError.unsupported("PCM container") }
+  var p = w64 ? 40 : 12
+  var format: PCMFormat?
+  var little = !aiff
+  var dataSize: UInt64?
+  while p < bytes.count {
+    let name = id(p)
+    let header = w64 ? 24 : 8
+    var length = try integer(bytes, p + (w64 ? 16 : 4), w64 ? 8 : 4, little: !aiff)
+    if w64 {
+      guard length >= 24 else { throw FLACError.invalid("Wave64 chunk") }
+      length -= 24
+    }
+    p += header
+    if rf64 && name == "data" && length == 0xffff_ffff, let dataSize { length = dataSize }
+    if ignoreChunkSizes && (name == "data" || name == "SSND") { length = UInt64(bytes.count - p) }
+    guard length <= bytes.count - p else { throw FLACError.truncated }
+    let n = Int(length)
+    func field(_ offset: Int, _ size: Int) throws -> UInt64 {
+      guard offset + size <= n else { throw FLACError.truncated }
+      return try integer(bytes, p + offset, size, little: !aiff)
+    }
+    switch name {
+    case "ds64": dataSize = try field(8, 8)
+    case "fmt ":
+      let tag = try field(0, 2)
+      let channels = Int(try field(2, 2))
+      let rate = Int(try field(4, 4))
+      let storage = Int(try field(14, 2))
+      var bits = storage
+      if tag == 65534 {
+        guard n >= 40, bytes[(p + 24)..<(p + 40)].elementsEqual(pcmGUID) else {
+          throw FLACError.unsupported("WAVE subtype")
+        }
+        bits = Int(try field(18, 2))
+      } else if tag != 1 {
+        throw FLACError.unsupported("WAVE encoding")
+      }
+      guard (bits + 7) / 8 == (storage + 7) / 8 else {
+        throw FLACError.unsupported("PCM container width")
+      }
+      format = try PCMFormat(sampleRate: rate, channels: channels, bitsPerSample: bits)
+    case "COMM":
+      let exponent = Int(try field(8, 2)) - 16383
+      let rate = Double(try field(10, 8)) * pow(2, Double(exponent - 63))
+      guard rate > 0, rate <= 1_048_575, rate == rate.rounded() else {
+        throw FLACError.invalid("AIFF sample rate")
+      }
+      format = try PCMFormat(
+        sampleRate: Int(rate), channels: Int(field(0, 2)), bitsPerSample: Int(field(6, 2)))
+      if id(8) == "AIFC" {
+        guard n >= 22, ["sowt", "NONE", "twos"].contains(id(p + 18)) else {
+          throw FLACError.unsupported("AIFC encoding")
+        }
+        little = id(p + 18) == "sowt"
+      }
+    case "data", "SSND":
+      guard let format else { throw FLACError.invalid("missing PCM format") }
+      let start = name == "SSND" ? try Int(field(0, 4)) + 8 : 0
+      guard start <= n else { throw FLACError.truncated }
+      return PCMFileRegion(
+        format: format, little: little, signed: aiff || format.bitsPerSample > 8,
+        range: (p + start)..<(p + n))
+    default: break
+    }
+    let alignment = w64 ? 8 : 2
+    p += n + (alignment - n % alignment) % alignment
+  }
+  throw FLACError.invalid("missing PCM payload")
+}
+
+public func writePCMFile(_ audio: PCMAudio, kind: String, channelMap: Bool = true, waveExtensible: Bool? = nil) throws -> [UInt8]
+{
+  let f = audio.format
+  let bytesPerSample = (f.bitsPerSample + 7) / 8
+  let aiff = ["aif", "aiff", "aifc", "sowt"].contains(kind)
+  let w64 = kind == "w64"
+  let rf64 = kind == "rf64"
+  guard ["wav", "wave", "aif", "aiff", "aifc", "sowt", "w64", "rf64"].contains(kind) else {
+    throw FLACError.unsupported("output container")
+  }
+  let data = writeRaw(audio, little: !aiff || kind == "sowt", signed: aiff || f.bitsPerSample > 8)
+  func chunk(_ name: String, _ data: [UInt8]) -> [UInt8] {
+    var result = Array(name.utf8)
+    if w64 { result += wave64Tail }
+    result += packed(
+      rf64 && name == "data" ? Int(UInt32.max) : data.count + (w64 ? 24 : 0), w64 ? 8 : 4,
+      little: !aiff)
+    result += data
+    let align = w64 ? 8 : 2
+    result += Array(repeating: 0, count: (align - data.count % align) % align)
+    return result
+  }
+  var body: [UInt8] = []
+  if aiff {
+    let count = audio.samples.count / f.channels
+    var comm =
+      packed(f.channels, 2, little: false) + packed(count, 4, little: false)
+      + packed(f.bitsPerSample, 2, little: false)
+    let exponent = Int.bitWidth - 1 - f.sampleRate.leadingZeroBitCount
+    comm += packed(exponent + 16383, 2, little: false)
+    comm += packed(UInt64(f.sampleRate) << (63 - exponent), 8, little: false)
+    if kind == "aifc" || kind == "sowt" {
+      comm += Array((kind == "sowt" ? "sowt" : "NONE").utf8) + [0, 0]
+    }
+    body += chunk("COMM", comm)
+    body += chunk("SSND", Array(repeating: 0, count: 8) + data)
+    return Array("FORM".utf8) + packed(body.count + 4, 4, little: false)
+      + Array((kind == "aifc" || kind == "sowt" ? "AIFC" : "AIFF").utf8) + body
+  }
+  let ext = waveExtensible ?? (f.channels > 2 || f.bitsPerSample > 16 || f.bitsPerSample % 8 != 0)
+  var fmt = packed(ext ? 65534 : 1, 2, little: true) + packed(f.channels, 2, little: true)
+  fmt +=
+    packed(f.sampleRate, 4, little: true)
+    + packed(f.sampleRate * bytesPerSample * f.channels, 4, little: true)
+  fmt +=
+    packed(bytesPerSample * f.channels, 2, little: true)
+    + packed(bytesPerSample * 8, 2, little: true)
+  if ext {
+    let masks = [0, 4, 3, 7, 0x33, 0x607, 0x60f, 0x70f, 0x63f]
+    fmt +=
+      packed(22, 2, little: true) + packed(f.bitsPerSample, 2, little: true)
+      + packed(channelMap ? masks[f.channels] : 0, 4, little: true) + pcmGUID
+  }
+  body += chunk("fmt ", fmt)
+  body += chunk("data", data)
+  if w64 {
+    return Array("riff".utf8) + wave64RiffTail + packed(body.count + 40, 8, little: true)
+      + Array("wave".utf8) + wave64Tail + body
+  }
+  if rf64 {
+    let sizes =
+      packed(body.count + 40, 8, little: true) + packed(data.count, 8, little: true)
+      + packed(audio.samples.count / f.channels, 8, little: true)
+    body = chunk("ds64", sizes + [0, 0, 0, 0]) + body
+  }
+  guard rf64 || body.count + 4 <= UInt32.max else { throw FLACError.invalid("RIFF size limit") }
+  return Array((rf64 ? "RF64" : "RIFF").utf8)
+    + packed(rf64 ? Int(UInt32.max) : body.count + 4, 4, little: true) + Array("WAVE".utf8) + body
+}
+
+/// Store IFF chunks in the application blocks used by the reference flac tool.
+public func foreignMetadata(_ bytes: [UInt8]) throws -> [MetadataBlock] {
+  func name(_ i: Int) -> String { String(decoding: bytes.dropFirst(i).prefix(4), as: UTF8.self) }
+  let aiff = name(0) == "FORM"
+  let w64 = name(0) == "riff"
+  let rf64 = name(0) == "RF64"
+  guard aiff || w64 || rf64 || name(0) == "RIFF" else {
+    throw FLACError.unsupported("foreign metadata container")
+  }
+  let id: UInt32 = aiff ? 0x6169_6666 : w64 ? 0x7736_3420 : 0x7269_6666
+  let prefix = w64 ? 40 : 12
+  let header = w64 ? 24 : 8
+  let alignment = w64 ? 8 : 2
+  guard bytes.count >= prefix else { throw FLACError.truncated }
+  var result: [MetadataBlock] = [.application(id: id, data: Array(bytes.prefix(prefix)))]
+  var offset = prefix
+  var rfSize: UInt64?
+  while offset < bytes.count {
+    let chunk = name(offset)
+    var length = try integer(bytes, offset + (w64 ? 16 : 4), w64 ? 8 : 4, little: !aiff)
+    if w64 {
+      guard length >= 24 else { throw FLACError.invalid("Wave64 length") }
+      length -= 24
+    }
+    if rf64 && chunk == "data" && length == 0xffff_ffff, let rfSize { length = rfSize }
+    let payload = offset + header
+    guard payload <= bytes.count, length <= bytes.count - payload else { throw FLACError.truncated }
+    let end = payload + Int(length)
+    let aligned = min(bytes.count, end + (alignment - Int(length) % alignment) % alignment)
+    var keep = aligned
+    if chunk == "data" { keep = payload }
+    if chunk == "SSND" { keep = try payload + 8 + Int(integer(bytes, payload, 4, little: false)) }
+    if chunk == "ds64" { rfSize = try integer(bytes, payload + 8, 8, little: true) }
+    guard keep <= aligned, keep - offset <= 0xfffffb else {
+      throw FLACError.invalid("foreign chunk length")
+    }
+    result.append(.application(id: id, data: Array(bytes[offset..<keep])))
+    offset = aligned
+  }
+  return result
+}
+
+public func restoreForeignMetadata(_ blocks: [MetadataBlock], audio: PCMAudio) throws -> (
+  kind: String, bytes: [UInt8]
+) {
+  let ids: [UInt32] = [0x6169_6666, 0x7269_6666, 0x7736_3420]
+  let foreign = blocks.compactMap { b -> (UInt32, [UInt8])? in
+    if case .application(let id, let data) = b, ids.contains(id) { return (id, data) }
+    return nil
+  }
+  guard let first = foreign.first else { throw FLACError.invalid("missing foreign metadata") }
+  let aiff = first.0 == ids[0]
+  let w64 = first.0 == ids[2]
+  let alignment = w64 ? 8 : 2
+  let kind =
+    aiff
+    ? (first.1.suffix(4).elementsEqual("AIFC".utf8) ? "aifc" : "aiff")
+    : w64 ? "w64" : first.1.starts(with: "RF64".utf8) ? "rf64" : "wav"
+  var little = !aiff
+  var wroteSamples = false
+  var output = first.1
+  for (id, chunk) in foreign.dropFirst() {
+    guard id == first.0, chunk.count >= (w64 ? 24 : 8) else {
+      throw FLACError.invalid("foreign chunk")
+    }
+    output += chunk
+    if kind == "aifc" && chunk.starts(with: "COMM".utf8) {
+      little = chunk.dropFirst(26).prefix(4).elementsEqual("sowt".utf8)
+    }
+    if chunk.starts(with: (aiff ? "SSND" : "data").utf8) {
+      guard !wroteSamples else { throw FLACError.invalid("duplicate foreign audio chunk") }
+      let raw = writeRaw(audio, little: little, signed: aiff || audio.format.bitsPerSample > 8)
+      output += raw
+      output += Array(repeating: 0, count: (alignment - output.count % alignment) % alignment)
+      wroteSamples = true
+    }
+  }
+  guard wroteSamples else { throw FLACError.invalid("missing foreign audio chunk") }
+  return (kind, output)
+}

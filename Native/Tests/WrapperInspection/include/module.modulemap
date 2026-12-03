@@ -1,0 +1,5 @@
+module WrapperInspection {
+    requires cplusplus
+    header "WrapperInspection.h"
+    export *
+}
