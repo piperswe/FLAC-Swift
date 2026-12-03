@@ -21,36 +21,46 @@ import Foundation
     return (seconds(usage.ru_utime), seconds(usage.ru_stime))
   }
   var args = Array(CommandLine.arguments.dropFirst())
-  let usage = "usage: flactimer [-1 | -2 | -o outputfile] command"
-  if args.first == "-h" {
-    print(usage)
-    exit(0)
-  }
+  let usage = "usage: flactimer [-1 | -2 | -o outputfile] command\n"
   var out = FileHandle.standardError
+  @MainActor func finish(_ message: String, status: Int32) -> Never {
+    out.write(Data(message.utf8))
+    exit(status)
+  }
+  if args.isEmpty || args.first == "-h" { finish(usage, status: 0) }
   do {
     switch args.first {
-    case "-1", "/1":
+    case "-1", "/1", "-2", "/2":
       out = .standardOutput
       args.removeFirst()
-    case "-2", "/2": args.removeFirst()
     case "-o":
-      guard args.count >= 3 else { throw CocoaError(.fileReadInvalidFileName) }
+      guard args.count >= 2 else { finish(usage, status: 1) }
       let url = URL(fileURLWithPath: args[1])
-      try Data().write(to: url)
-      out = try FileHandle(forWritingTo: url)
+      do {
+        try Data().write(to: url)
+        out = try FileHandle(forWritingTo: url)
+      } catch { finish("ERROR opening file \(args[1]) for writing\n", status: 1) }
       args.removeFirst(2)
     default: break
     }
-    guard !args.isEmpty else {
-      FileHandle.standardError.write(Data((usage + "\n").utf8))
-      exit(1)
-    }
+    guard let command = args.first else { finish("ERROR, no command!\n\n" + usage, status: 1) }
     let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    process.arguments = args
+    if command.contains("/") {
+      process.executableURL = URL(fileURLWithPath: command)
+    } else {
+      let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+      let candidates = path.components(separatedBy: ":").map {
+        URL(fileURLWithPath: $0.isEmpty ? "." : $0, isDirectory: true).appendingPathComponent(command)
+      }
+      guard let executable = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) else {
+        finish("ERROR running command\n", status: 1)
+      }
+      process.executableURL = executable
+    }
+    process.arguments = Array(args.dropFirst())
     let before = childUsage()
     let start = DispatchTime.now().uptimeNanoseconds
-    try process.run()
+    do { try process.run() } catch { finish("ERROR running command\n", status: 1) }
     process.waitUntilExit()
     let wall = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000
     let after = childUsage()
@@ -68,8 +78,7 @@ import Foundation
       try out.write(contentsOf: Data((name + " =  " + line).utf8))
     }
   } catch {
-    FileHandle.standardError.write(Data("flactimer: \(error)\n".utf8))
-    exit(1)
+    finish("flactimer: \(error)\n", status: 1)
   }
 #else
   print("flactimer requires a desktop process environment")

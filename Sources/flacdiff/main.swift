@@ -2,12 +2,13 @@
 import FLAC
 import Foundation
 
-private func frame(at offset: Int, in url: URL) throws -> (Int, Int, UInt64) {
+private func frame(at offset: Int, in url: URL) throws -> (Int, Int, UInt64, Int) {
   enum Found: Error { case frame }
   var position = 0
   var previous = 0
   var sample: UInt64 = 0
   var count = 0
+  var frameIndex = 0
   let decoder = FLACDecoder(onMetadata: { position = $0.audioOffset }) { frame in
     if position + frame.encodedByteCount > offset {
       count = frame.sampleCount
@@ -15,6 +16,7 @@ private func frame(at offset: Int, in url: URL) throws -> (Int, Int, UInt64) {
     }
     position += frame.encodedByteCount
     previous = position
+    frameIndex += 1
     sample += UInt64(frame.sampleCount)
   }
   let input = try FileHandle(forReadingFrom: url)
@@ -24,7 +26,7 @@ private func frame(at offset: Int, in url: URL) throws -> (Int, Int, UInt64) {
       try decoder.feed(Array(data))
     }
     try decoder.finish()
-  } catch Found.frame { return (previous, count, sample) }
+  } catch Found.frame { return (previous, count, sample, frameIndex) }
   throw FLACError.invalid("no frame at byte \(offset)")
 }
 let args = Array(CommandLine.arguments.dropFirst())
@@ -39,7 +41,10 @@ guard args.count == 2 else {
 }
 do {
   let urls = args.map { URL(fileURLWithPath: $0) }
-  let files = try urls.map { try FileHandle(forReadingFrom: $0) }
+  let files = try urls.enumerated().map { i, url in
+    do { return try FileHandle(forReadingFrom: url) }
+    catch { throw FLACError.invalid("opening \(args[i]) for reading") }
+  }
   defer { files.forEach { try? $0.close() } }
   var offset = 0
   while true {
@@ -58,9 +63,12 @@ do {
   }
   print("got diff offset = \(offset)")
   for (i, url) in urls.enumerated() {
-    let (pos, size, sample) = try frame(at: offset, in: url)
-    print("pos\(i+1) = \(pos)  blocksize=\(size) sample#\(sample) frame#\(sample/UInt64(size))")
+    let (pos, size, sample, number) = try frame(at: offset, in: url)
+    print("pos\(i+1) = \(pos)  blocksize=\(size) sample#\(sample) frame#\(number)")
   }
+} catch FLACError.invalid(let reason) {
+  FileHandle.standardError.write(Data("ERROR: \(reason)\n".utf8))
+  exit(1)
 } catch {
   FileHandle.standardError.write(Data("ERROR: \(error)\n".utf8))
   exit(1)
