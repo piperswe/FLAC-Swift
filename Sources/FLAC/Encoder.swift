@@ -7,8 +7,13 @@ private func makeFrame(_ pcm: [Int32], number: UInt64, format: PCMFormat, option
   let channels = format.channels
   let depth = format.bitsPerSample
   let count = pcm.count / channels
-  let planes = (0..<channels).map { c in
-    stride(from: c, to: pcm.count, by: channels).map { Int64(pcm[$0]) }
+  let planes: [[Int64]]
+  if channels == 1 {
+    planes = [pcm.map(Int64.init)]
+  } else {
+    planes = (0..<channels).map { c in
+      stride(from: c, to: pcm.count, by: channels).map { Int64(pcm[$0]) }
+    }
   }
   var frameOptions = options
   func sub(_ samples: [Int64], side: Bool = false) -> EncodedSubframe {

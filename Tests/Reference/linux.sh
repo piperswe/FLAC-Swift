@@ -22,6 +22,8 @@ docker run --rm --platform linux/amd64 -e FLAC__TEST_LEVEL -e FLAC_SWIFT_TEST_LE
     python3 Tests/Reference/pipe-encoding.py /work/flac-1.5.0/src/flac/flac .build/release/flac
     python3 Tests/Reference/advanced.py /work/flac-1.5.0/src/flac/flac .build/release/flac
     python3 Tests/Reference/replaygain.py /work/flac-1.5.0/src/flac/flac .build/release/flac /source/.build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2
+    python3 Tests/Reference/testbench.py .build/release/flac /source/.build/flac-test-files-aa7b0c6cf32994c106ae517a08134c28a96ff5b2 \
+        --pcm-libraries /work/flac-1.5.0/src/libFLAC/.libs/libFLAC.a /work/prefix/lib/libogg.a Native/.build/release
     python3 Tests/Reference/interoperability.py /work/flac-1.5.0/src/flac/flac .build/release/flac
     Tests/Reference/linux-upstream.sh /inputs/flac.tar.xz /work/prefix
 '

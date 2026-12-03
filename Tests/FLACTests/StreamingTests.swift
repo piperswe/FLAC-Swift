@@ -67,6 +67,20 @@ final class StreamingTests: XCTestCase {
     XCTAssertThrowsError(try FLACDecoder.decode(Array((first + second).dropLast())))
   }
 
+  func testHeaderlessFixedFramesReportReleaseSampleNumbers() throws {
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
+    var options = try EncoderOptions(level: 0)
+    options.blockSize = 16
+    let input = (0..<35).map(Int32.init)
+    let bytes = try FLACEncoder.encode(input, format: format, options: options)
+    let frames = try FLACDecoder.decode(bytes)
+    XCTAssertEqual(frames.map(\.firstSampleNumber), [0, 16, 32])
+    let offset = try FLACMetadata(bytes).audioOffset + XCTUnwrap(frames.first).encodedByteCount
+    let tail = try FLACDecoder.decode(Array(bytes.dropFirst(offset)))
+    XCTAssertEqual(tail.map(\.firstSampleNumber), [16, 6])
+    XCTAssertEqual(tail.flatMap(\.samples), Array(input.dropFirst(16)))
+  }
+
   func testLeadingID3TagAcrossChunkBoundariesAndMetadataEdits() throws {
     let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
     let pcm: [Int32] = [100, -200, 300, -400]

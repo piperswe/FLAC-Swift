@@ -16,6 +16,8 @@ public struct PCMFrame: Sendable, Equatable {
   public let samples: [Int32]
   public let channelAssignment: Int
   public let encodedByteCount: Int
+  /// Sample number reported by the frame header, estimated by libFLAC rules for headerless input.
+  public internal(set) var firstSampleNumber: UInt64 = 0
   public internal(set) var subframes: [FLACSubframe] = []
   public internal(set) var headerCRC: UInt8 = 0
   public internal(set) var frameCRC: UInt16 = 0
@@ -195,25 +197,41 @@ func decodeFrame(_ bytes: [UInt8], at start: Int, format: PCMFormat?, inspect: B
   let frameCRC = CRC.frame(bytes[start..<r.offset])
   guard try r.read(16) == UInt64(frameCRC) else { throw FLACError.checksum("frame CRC-16") }
   var pcm: [Int32] = []
-  pcm.reserveCapacity(count * channels)
   let limit = Int64(1) << (depth - 1)
   func append(_ value: Int64) throws {
     guard value >= -limit, value < limit else { throw FLACError.invalid("channel decorrelation") }
     pcm.append(Int32(value))
   }
-  for i in 0..<count {
-    switch assignment {
-    case 8:
-      try append(planes[0][i])
-      try append(planes[0][i] - planes[1][i])
-    case 9:
-      try append(planes[0][i] + planes[1][i])
-      try append(planes[1][i])
-    case 10:
-      let left = planes[0][i] + ((planes[1][i] + 1) >> 1)
-      try append(left)
-      try append(left - planes[1][i])
-    default: for plane in planes { try append(plane[i]) }
+  switch assignment {
+  case 0:
+    // The subframe reader has already checked every independent sample against its width.
+    pcm = planes[0].map { Int32(truncatingIfNeeded: $0) }
+  case 1...7:
+    pcm = Array(repeating: 0, count: count * channels)
+    for (channel, plane) in planes.enumerated() {
+      var index = channel
+      for value in plane {
+        pcm[index] = Int32(truncatingIfNeeded: value)
+        index += channels
+      }
+    }
+  default:
+    pcm.reserveCapacity(count * channels)
+    let first = planes[0]
+    let second = planes[1]
+    for i in 0..<count {
+      switch assignment {
+      case 8:
+        try append(first[i])
+        try append(first[i] - second[i])
+      case 9:
+        try append(first[i] + second[i])
+        try append(second[i])
+      default:
+        let left = first[i] + ((second[i] + 1) >> 1)
+        try append(left)
+        try append(left - second[i])
+      }
     }
   }
   return DecodedFrame(

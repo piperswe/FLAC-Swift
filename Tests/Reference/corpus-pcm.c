@@ -1,0 +1,62 @@
+/* Emit each decoded frame's format and planar signed PCM through the public C API. */
+#include <FLAC/stream_decoder.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+
+struct decode_status {
+    int failed;
+    int allow_leading_junk;
+    int saw_frame;
+};
+
+static FLAC__StreamDecoderWriteStatus write_frame(const FLAC__StreamDecoder *decoder,
+    const FLAC__Frame *frame, const FLAC__int32 *const channels[], void *context)
+{
+    (void)decoder;
+    ((struct decode_status *)context)->saw_frame = 1;
+    const uint32_t format[] = { frame->header.blocksize, frame->header.sample_rate,
+        frame->header.channels, frame->header.bits_per_sample, frame->header.channel_assignment, frame->header.number_type };
+    uint64_t number = frame->header.number_type == FLAC__FRAME_NUMBER_TYPE_FRAME_NUMBER
+        ? frame->header.number.frame_number : frame->header.number.sample_number;
+    if (fwrite(format, sizeof(format), 1, stdout) != 1 || fwrite(&number, sizeof(number), 1, stdout) != 1)
+        return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+    for (uint32_t i = 0; i < frame->header.channels; ++i) {
+        if (fwrite(channels[i], sizeof(*channels[i]), frame->header.blocksize, stdout) != frame->header.blocksize)
+            return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+    }
+    return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE;
+}
+
+static void error_callback(const FLAC__StreamDecoder *decoder, FLAC__StreamDecoderErrorStatus status,
+    void *context)
+{
+    (void)decoder;
+    struct decode_status *result = context;
+    if (result->allow_leading_junk && !result->saw_frame && status == FLAC__STREAM_DECODER_ERROR_STATUS_LOST_SYNC)
+        return;
+    result->failed = 1;
+    fprintf(stderr, "%s\n", FLAC__StreamDecoderErrorStatusString[status]);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2 && argc != 3)
+        return 2;
+    FLAC__StreamDecoder *decoder = FLAC__stream_decoder_new();
+    if (!decoder)
+        return 1;
+    struct decode_status result = { 0, argc == 3, 0 };
+    FLAC__stream_decoder_set_md5_checking(decoder, true);
+    if (FLAC__stream_decoder_init_file(decoder, argv[1], write_frame, NULL, error_callback, &result)
+        != FLAC__STREAM_DECODER_INIT_STATUS_OK)
+        result.failed = 1;
+    else {
+        if (!FLAC__stream_decoder_process_until_end_of_stream(decoder))
+            result.failed = 1;
+        if (!FLAC__stream_decoder_finish(decoder))
+            result.failed = 1;
+    }
+    FLAC__stream_decoder_delete(decoder);
+    return result.failed || fflush(stdout) != 0;
+}

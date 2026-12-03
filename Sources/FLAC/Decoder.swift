@@ -22,6 +22,7 @@ public final class FLACDecoder {
   private var retrySize = 0
   private var metadataBlockOffset = 4
   private var headerless = false, seekingFirstFrame = false
+  private var inferFixedSizePerFrame = false
   private var previousBlockSize: Int?
   private var ended = false
   public private(set) var metadata: FLACMetadata?
@@ -122,8 +123,9 @@ public final class FLACDecoder {
         continue
       }
       if seekingFirstFrame {
+        inferFixedSizePerFrame = !decoded.variableBlock && decoded.number != 0
         frameNumber = decoded.variableBlock ? 0 : decoded.number
-        sampleNumber = decoded.variableBlock ? decoded.number : 0
+        sampleNumber = decoded.variableBlock ? decoded.number : decoded.number * UInt64(decoded.pcm.sampleCount)
         seekingFirstFrame = false
       }
       if let info, verifyStreamInfo {
@@ -151,9 +153,13 @@ public final class FLACDecoder {
         recovered = true
       }
       if verifyMD5 { checksum.append(decoded.pcm.samples, depth: decoded.pcm.format.bitsPerSample) }
-      sampleNumber += UInt64(decoded.pcm.sampleCount)
+      var pcm = decoded.pcm
+      // Without STREAMINFO or frame zero, libFLAC estimates each fixed frame's
+      // sample number using that frame's own block size, including a short tail.
+      pcm.firstSampleNumber = inferFixedSizePerFrame ? decoded.number * UInt64(pcm.sampleCount) : sampleNumber
+      sampleNumber += UInt64(pcm.sampleCount)
       frameNumber += 1
-      try onFrame(decoded.pcm)
+      try onFrame(pcm)
       offset = decoded.end
     }
     if offset > 0 { pending.removeFirst(offset) }
@@ -169,7 +175,7 @@ public final class FLACDecoder {
       try onFrame(
         PCMFrame(
           format: format, samples: Array(repeating: 0, count: n * format.channels),
-          channelAssignment: format.channels - 1, encodedByteCount: 0))
+          channelAssignment: format.channels - 1, encodedByteCount: 0, firstSampleNumber: sampleNumber))
       sampleNumber += UInt64(n)
     }
   }

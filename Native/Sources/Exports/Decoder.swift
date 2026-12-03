@@ -6,7 +6,7 @@ public typealias DecoderPointer = UnsafeMutablePointer<FLAC__StreamDecoder>
 public typealias ConstDecoder = UnsafePointer<FLAC__StreamDecoder>
 
 private enum DecodeEvent {
-  case metadata(MetadataBlock, Bool)
+  case metadata(MetadataBlock, Bool, Int)
   case frame(PCMFrame)
   case endLink(UInt64)
 }
@@ -58,7 +58,7 @@ final class DecoderState {
       onMetadata: { [unowned self] header in
         let blocks: [MetadataBlock] = [.streamInfo(header.streamInfo)] + header.blocks
         for (i, b) in blocks.enumerated() {
-          self.events.append(.metadata(b, i == blocks.count - 1))
+          self.events.append(.metadata(b, i == blocks.count - 1, header.leadingTag.count))
         }
       }
     ) { [unowned self] frame in self.events.append(.frame(frame)) }
@@ -141,12 +141,12 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
     if let target = s.seekTarget, target >= samples && s.chained { s.seekTarget = target - samples }
     s.linkLengths.append(samples)
     s.state = s.chained ? FLAC__STREAM_DECODER_END_OF_LINK : FLAC__STREAM_DECODER_END_OF_STREAM
-  case .metadata(let block, let last):
+  case .metadata(let block, let last, let prefixSize):
     if case .streamInfo(let info) = block {
       s.sample = 0
       s.checksum = PCMChecksum()
       s.expectedMD5 = s.checksumEnabled && info.md5.contains(where: { $0 != 0 }) ? info.md5 : nil
-      s.position = 4
+      s.position = UInt64(prefixSize) + 4
       s.total = info.totalSamples
       s.format = info.format
     }
@@ -158,6 +158,11 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       s.seekMetadata.append((block, last))
     }
   case .frame(let pcm):
+    if s.state == FLAC__STREAM_DECODER_SEARCH_FOR_METADATA {
+      // The first event can be a frame when the stream has no STREAMINFO signature.
+      s.expectedMD5 = nil
+      s.sample = pcm.firstSampleNumber
+    }
     s.position += UInt64(pcm.encodedByteCount)
     var start = 0
     if let target = s.seekTarget {
@@ -183,7 +188,7 @@ private func dispatch(_ event: DecodeEvent, _ p: DecoderPointer, skip: Bool) thr
       frame.header.sample_rate = UInt32(pcm.format.sampleRate)
       frame.header.channel_assignment = s.assignment
       frame.header.number_type = FLAC__FRAME_NUMBER_TYPE_SAMPLE_NUMBER
-      frame.header.number.sample_number = s.sample + UInt64(start)
+      frame.header.number.sample_number = pcm.firstSampleNumber + UInt64(start)
       let storage = FrameCallbackStorage()
       storage.populate(&frame, from: pcm)
       defer { withExtendedLifetime(storage) {} }

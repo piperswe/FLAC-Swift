@@ -33,3 +33,9 @@ After the high-resolution predictor changes, the same three-run arm64 CLI benchm
 | Swift | Decode | 1 | 0.4732 | 53.33 | 28.86 |
 
 A separate release microbenchmark converted 33,554,432 samples per width in 32,768-sample batches, alternating signedness and byte order. Direct sample loads reduced the 8-bit time from 0.084 to 0.060 seconds, 16-bit from 0.112 to 0.070, 24-bit from 0.135 to 0.071 and 32-bit from 0.156 to 0.070. The sampled output sums matched for all four widths.
+
+## PCM assembly during verification
+
+A two-second sample of the 36-bit sample-count test identified frame decoding as the largest individual cost during verified encoding. On 128 MiB of mono 8-bit silence at 96 kHz with 16,384-sample blocks, three runs of the release CLI gave median times of 2.071 s for verified encoding and 1.154 s for test-mode decoding. Direct conversion of independent mono planes and channel-wise interleaving reduced these to 1.430 s and 0.648 s. Both encoded the same stream as FLAC 1.5.0, including the 65,536-byte default padding for inputs at least twenty minutes long.
+
+A repeat of the 300-second noisy-sine benchmark measured Swift at 26.69 and 61.02 MiB/s for one- and four-thread encoding, with peak RSS of 45.17 and 46.78 MiB. Decode reached 53.53 MiB/s at 29.11 MiB RSS. The optimized C reference measured 189.39, 503.54 and 137.08 MiB/s respectively, with peak RSS of 4.28, 6.58 and 4.03 MiB.
