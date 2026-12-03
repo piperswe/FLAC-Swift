@@ -10,6 +10,9 @@ jobs:
       - run: swift test -c release --package-path Native
       - run: swift run --package-path Examples roundtrip
       - run: Tests/Reference/apple-simulators.sh
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+          FLAC_VERIFY_PLATFORM_FLOORS: "1"
   linux:
     runs-on: ubuntu-24.04
     container: swift@sha256:e38e277944fab5b019177455679ffc4fdb2b19dd7eecf37698e5b6c5e58a1710
