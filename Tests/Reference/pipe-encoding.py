@@ -8,10 +8,47 @@ import tempfile
 import wave
 
 
+def check_diagnostics(programs, directory):
+    raw = ["--force-raw-format", "--channels=1", "--bps=8", "--sample-rate=8000",
+           "--endian=little", "--sign=signed"]
+    pcm = bytes(range(100))
+    with wave.open(str(directory / "tiny.wav"), "wb") as wav:
+        wav.setparams((1, 1, 8000, 0, "NONE", ""))
+        wav.writeframes(pcm)
+    subprocess.run([programs[0], "-s", "tiny.wav"], cwd=directory, check=True)
+    original = (directory / "tiny.flac").read_bytes()
+    for name in ["no-total", "no-md5", "neither"]:
+        data = bytearray(original)
+        if name != "no-total":
+            data[26:42] = bytes(16)
+        if name != "no-md5":
+            data[21] &= 0xf0
+            data[22:26] = bytes(4)
+        (directory / (name + ".flac")).write_bytes(data)
+    cases = [
+        ["-f", "tiny.wav"], ["-Vcf", "tiny.wav"], ["-sfwc", "tiny.wav"],
+        ["-c", "--no-padding", *raw, "-"], ["-scw", *raw, "-"],
+        ["-sfc", "--error-on-compression-fail", "tiny.wav"],
+        ["-t", "tiny.flac"], ["-dfo", "out.wav", "tiny.flac"],
+        ["-tw", "neither.flac"], ["-tsw", "neither.flac"], ["-tw", "no-total.flac"],
+        ["-tcw", "no-md5.flac"], ["--totally-silent", "-t", "neither.flac"],
+        ["-s", "--no-silent", "-t", "neither.flac"],
+    ]
+    for args in cases:
+        results = [subprocess.run([tool, *args], cwd=directory, input=pcm, capture_output=True)
+                   for tool in programs]
+        if any(getattr(results[0], key) != getattr(results[1], key)
+               for key in ["returncode", "stdout", "stderr"]):
+            raise ValueError(f"Command diagnostics differ for {args}: "
+                             f"{results[0].stderr!r} / {results[1].stderr!r}")
+    print(f"Matched stdout, stderr and exit status for {len(cases)} diagnostic cases.")
+
+
 def main(reference, swift):
     programs = [Path(p).resolve() for p in [reference, swift]]
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
+        check_diagnostics(programs, root)
         count = 0
         for pcm in [bytes(250), bytes(16384), random.Random(1453).randbytes(18944)]:
             (root / "input.raw").write_bytes(pcm)

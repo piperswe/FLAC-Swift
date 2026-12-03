@@ -7,12 +7,15 @@ extension Command {
     format: PCMFormat, metadata: [MetadataBlock], sampleEstimate: Int, inputEstimate: UInt64,
     destination: String, feed: (FLACEncoder) throws -> Void
   ) throws {
+    if sampleEstimate == 0 && verbosity == .normal {
+      message("(No runtime statistics possible; please wait for encoding to finish...)\n")
+    }
     if destination == "-", makeMD5 {
       if !quietErrors {
         FileHandle.standardError.write(
-          Data("flac: WARNING, cannot write back MD5 sum when encoding to stdout\n".utf8))
+          Data("\(inputName): WARNING, cannot write back MD5 sum when encoding to stdout\n".utf8))
       }
-      if warningsAsErrors { throw FLACError.invalid("MD5 warning") }
+      if warningsAsErrors { throw CommandError.reported }
     }
     var written: UInt64 = 0
     try withOutput(destination) { sink, seekable in
@@ -31,6 +34,7 @@ extension Command {
       try encoder.finish()
       written = encoder.progressBytes
     }
+    if sampleEstimate > 0 { encoded(bytes: written, inputBytes: inputEstimate) }
     if errorOnCompressionFail, sampleEstimate > 0, inputEstimate > 0, written >= inputEstimate {
       // A compression failure leaves a complete stream available to the caller.
       throw CommandError.compression(Double(written) / Double(inputEstimate))
@@ -48,9 +52,12 @@ extension Command {
       if real {
         if !quietErrors {
           FileHandle.standardError.write(
-            Data("flac: WARNING, cannot write back seekpoints when encoding to stdout\n".utf8))
+            Data("\(inputName): WARNING, cannot write back seekpoints when encoding to stdout\n".utf8))
         }
-        if warningsAsErrors { throw FLACError.invalid("seekpoint warning") }
+        if warningsAsErrors {
+          if !quietErrors { message("\(inputName): ERROR allocating memory for seek table\n") }
+          throw CommandError.reported
+        }
       }
       return try seekTemplate(specs.filter { $0 == "X" }, samples: samples, sampleRate: rate)
     }

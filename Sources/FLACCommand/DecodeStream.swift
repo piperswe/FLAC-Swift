@@ -30,8 +30,8 @@ extension Command {
           try sink.write(contentsOf: Data(header))
         }
       }
-      let decoder = FLACDecoder(
-        recoverErrors: recover, serialNumber: decodeSerial, followLinks: followLinks,
+      let decoder = CommandDecoder(
+        self,
         onMetadata: {
           synthesis = try synthesizer($0)
           try start($0.streamInfo.format)

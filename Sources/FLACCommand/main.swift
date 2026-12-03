@@ -3,11 +3,17 @@ import FLACToolSupport
 import Foundation
 
 enum CommandError: Error, CustomStringConvertible {
+  case reported
   case compression(Double)
   var description: String {
     switch self {
+    case .reported: return ""
     case .compression(let ratio):
       return String(format: "FAILURE: Compression failed (ratio %.3f, should be < 1.0).", ratio)
+        + "\nThis happens for some files for one or more of the following reasons:"
+        + "\n * Recompressing an existing FLAC from a higher to a lower compression setting."
+        + "\n * Insufficient input data  (e.g. very short files, < 10000 frames)."
+        + "\n * The audio data is not compressible (e.g. a full range white noise signal)."
     }
   }
 }
@@ -20,7 +26,10 @@ struct Command {
   let ditherRandom = DitherRandom()
   var gainSpec: GainSpecification?
   var lax = false
-  var warningsAsErrors = false, quietErrors = false, errorOnCompressionFail = false
+  var warningsAsErrors = false, errorOnCompressionFail = false
+  var verbosity = Verbosity.normal
+  var quietErrors: Bool { verbosity == .quiet }
+  var inputName = ""
   var followLinks = false, ignoreChunkSizes = false
   var waveExtensible: Bool?
   var residualText = false, residualPlot = false, makeMD5 = true
@@ -162,13 +171,13 @@ struct Command {
         gainSpec = try GainSpecification(option.argument)
       case "--warnings-as-errors": warningsAsErrors = true
       case "--no-warnings-as-errors": warningsAsErrors = false
-      case "--totally-silent": quietErrors = true
-      case "--no-silent": quietErrors = false
+      case "--totally-silent": verbosity = .quiet
+      case "--no-silent": verbosity = .normal
       case "--lax": lax = true
       case "--no-lax": lax = false
       case "--error-on-compression-fail": errorOnCompressionFail = true
       case "--no-error-on-compression-fail": errorOnCompressionFail = false
-      case "--silent": quietErrors = false
+      case "--silent": verbosity = .errors
       case "--no-utf8-convert": break
       case "--decode-through-errors": recover = true
       case "--limit-min-bitrate": limitMinimumBitrate = true
@@ -467,9 +476,13 @@ struct Command {
       }
     }
     if mode == .test && file != "-" && !recover {
-      try FLACDecoder.decode(
-        file: URL(fileURLWithPath: file), serialNumber: decodeSerial, followLinks: followLinks
-      ) { _ in }
+      let input = try FileHandle(forReadingFrom: URL(fileURLWithPath: file))
+      defer { try? input.close() }
+      let decoder = CommandDecoder(self) { _ in }
+      while let bytes = try input.read(upToCount: 65536), !bytes.isEmpty {
+        try decoder.feed(Array(bytes))
+      }
+      try decoder.finish()
       return nil
     }
     let bytes: [UInt8]
@@ -500,8 +513,8 @@ struct Command {
       var initial: PCMFormat?
       var synthesis: GainSynthesis?
       var samples: [Int32] = []
-      let decoder = FLACDecoder(
-        recoverErrors: recover, serialNumber: decodeSerial, followLinks: followLinks,
+      let decoder = CommandDecoder(
+        self,
         onMetadata: { header in
           if mode == .decode { synthesis = try synthesizer(header) }
           if initial == nil {
@@ -752,9 +765,17 @@ do {
   let command = try Command(Array(CommandLine.arguments.dropFirst()))
   var outputs: [(input: String, output: String)] = []
   var failed = false
+  command.announce()
   for file in command.inputs {
+    var current = command
+    current.inputName = (file as NSString).lastPathComponent
     do {
-      if let destination = try command.run(file) { outputs.append((file, destination)) }
+      if let destination = try current.run(file) { outputs.append((file, destination)) }
+    } catch CommandError.reported {
+      failed = true
+    } catch let error as CommandError {
+      failed = true
+      if !command.quietErrors { command.message("\(error)\n") }
     } catch {
       failed = true
       if !command.quietErrors { FileHandle.standardError.write(Data("flac: \(error)\n".utf8)) }

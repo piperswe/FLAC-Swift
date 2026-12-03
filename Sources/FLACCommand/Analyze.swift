@@ -19,8 +19,8 @@ extension Command {
     var offset = 0
     var isOgg = false
     try withOutput(dest) { sink, _ in
-      let decoder = FLACDecoder(
-        inspectSubframes: true, serialNumber: decodeSerial, followLinks: followLinks,
+      let decoder = CommandDecoder(
+        self, inspect: true,
         onMetadata: { offset = $0.audioOffset }
       ) { frame in
         let assignment = ["INDEPENDENT", "LEFT_SIDE", "RIGHT_SIDE", "MID_SIDE"][
