@@ -111,3 +111,4 @@ src/test_libFLAC/metadata_manip.c	665-665	ported	ReleaseDecoderTests/testRelease
 src/test_libFLAC++/metadata_manip.cpp	650-650	ported	WrapperChainTests/testReleaseChainEdits
 src/test_libFLAC++/metadata_manip.cpp	1521-2076	ported	WrapperChainTests/testReleaseChainEdits
 src/test_libFLAC++/metadata_manip.cpp	2077-2245	ported	WrapperChainTests/testReleaseWrongWriteMethods
+test/test_flac.sh	72-72	ported	PCMGeneratorTests/testReleasePCMFixtureGenerator
