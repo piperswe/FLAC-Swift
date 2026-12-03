@@ -201,7 +201,9 @@ private func lpcModels(_ samples: [Int64], options: EncoderOptions, depth: Int, 
       for j in 0..<i { coeff[j] += reflection * previous[i - 1 - j] }
       coeff.append(reflection)
       error *= 1 - reflection * reflection
-      guard error >= 0, error.isFinite else { break }
+      guard error.isFinite else { break }
+      // Rounding can produce a negative error for one order and a positive one at the next.
+      if error < 0 { continue }
       let estimate = error == 0 ? 0 : max(0, 0.5 * log2(error * 0.5 / Double(count)))
       let k = i + 1
       candidates.append(
@@ -251,7 +253,7 @@ struct EncodedSubframe {
 
   init(_ signal: [Int64], width: Int, streamDepth: Int, options: EncoderOptions) {
     let mask = signal.reduce(Int64(0), |)
-    wasted = mask == 0 ? 0 : min(mask.trailingZeroBitCount, width - 1)
+    wasted = mask == 0 ? (width == 33 ? 1 : 0) : min(mask.trailingZeroBitCount, width - 1)
     let shift = wasted
     samples = wasted == 0 ? signal : signal.map { $0 >> shift }
     depth = width - wasted
@@ -259,7 +261,9 @@ struct EncodedSubframe {
     cost = 8 + wasted + samples.count * depth
     guard samples.count > 4 else { return }
     if !options.allowVerbatim { cost = Int.max }
-    if options.allowConstant && samples.allSatisfy({ $0 == samples[0] }) {
+    if options.allowConstant && (depth < 28 || mask != 0)
+      && samples.allSatisfy({ $0 == samples[0] })
+    {
       type = 0
       cost = 8 + wasted + depth
       return
@@ -269,14 +273,35 @@ struct EncodedSubframe {
       let last = differences.last!
       differences.append(zip(last.dropFirst(), last).map(-))
     }
-    let errors = differences.enumerated().map { order, values in
-      values.dropFirst(4 - order).reduce(0) { $0 + abs($1) }
+    // The wide-sample path includes every residual and discards orders whose
+    // residuals cannot be represented or whose error did not improve.
+    let sampleDepth = depth
+    let wide = sampleDepth >= 28
+    var bestError = Int64.max
+    var bestOrder = 0
+    var candidateOrders: [Int] = []
+    for (order, values) in differences.enumerated() {
+      let residuals = values.dropFirst(wide ? 0 : 4 - order)
+      var sum: Int64 = 0
+      var maximum: Int64 = 0
+      for residual in residuals {
+        let magnitude = abs(residual)
+        sum += magnitude
+        if wide { maximum = max(maximum, magnitude) }
+      }
+      if wide && (maximum > Int32.max || sum >= bestError) { continue }
+      if sum < bestError {
+        bestError = sum
+        bestOrder = order
+      }
+      let expectedBits =
+        sum == 0 ? 0 : Float(log(log(2.0) * Double(sum) / Double(signal.count - 4)) / log(2.0))
+      if expectedBits < Float(sampleDepth) { candidateOrders.append(order) }
     }
-    let orders =
-      options.exhaustiveModelSearch
-      ? Array(0...4) : [errors.indices.min { errors[$0] < errors[$1] }!]
-    for order in orders
-    where options.allowFixed || (!options.allowVerbatim && options.maximumLPCOrder == 0) {
+    for order in candidateOrders
+    where (options.exhaustiveModelSearch || order == bestOrder)
+      && (options.allowFixed || (!options.allowVerbatim && options.maximumLPCOrder == 0))
+    {
       if let choice = RiceCoding(
         differences[order], order: order, minPartition: options.minimumPartitionOrder,
         maxPartition: options.maximumPartitionOrder, depth: streamDepth)

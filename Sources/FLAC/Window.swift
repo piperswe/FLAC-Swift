@@ -80,10 +80,34 @@ enum LPCWindow: Sendable {
     return 1
   }
 
+  // FLAC forms cosine arguments in single precision. The two polynomials from
+  // Arm optimized-routines reproduce the scalar Linux libm rounding on Apple
+  // platforms too. Window arguments are bounded by the taper's Fourier order.
+  // Copyright (c) 2018-2026, Arm Limited. See COPYING.Arm.
+  private func windowCosine(_ angle: Float) -> Float {
+    let quadrant = Int((Double(angle) * 0x1.45f306dc9c883p-1).rounded())
+    let x = Double(angle) - Double(quadrant) * 0x1.921fb54442d18p0
+    let square = x * x
+    if quadrant.isMultiple(of: 2) {
+      let fourth = square * square
+      let base = 1 - square * 0x1.ffffffd0c621cp-2
+      let tail = -0x1.6c087e89a359dp-10 + square * 0x1.99343027bf8c3p-16
+      let cosine = (base + fourth * 0x1.55553e1068f19p-5) + (fourth * square) * tail
+      return Float(quadrant & 2 == 0 ? cosine : -cosine)
+    }
+    let cube = x * square
+    let base = x - cube * 0x1.555545995a603p-3
+    let tail = 0x1.1107605230bc4p-7 - square * 0x1.994eb3774cf24p-13
+    let sine = base + (cube * square) * tail
+    return Float(quadrant & 2 == 0 ? -sine : sine)
+  }
+
   func values(count: Int) -> [Float] {
     let end = count - 1
     let half = Double(end) * 0.5
-    func cosine(_ i: Int, _ d: Int) -> Float { cosf(Float(Double.pi * Double(i) / Double(d))) }
+    func cosine(_ i: Int, _ d: Int) -> Float {
+      windowCosine(Float(Double.pi * Double(i) / Double(d)))
+    }
     func ramp(_ i: Int, _ n: Int) -> Float { 0.5 - 0.5 * cosine(i, n) }
     switch self {
     case .rectangle: return Array(repeating: 1, count: count)
@@ -121,7 +145,8 @@ enum LPCWindow: Sendable {
     case .bartlettHann:
       return (0..<count).map { i in
         let ratio = Float(i) / Float(end)
-        return 0.62 - 0.48 * abs(ratio - 0.5) - 0.38 * cosf(Float(2 * Double.pi * Double(ratio)))
+        return 0.62 - 0.48 * abs(ratio - 0.5) - 0.38
+          * windowCosine(Float(2 * Double.pi * Double(ratio)))
       }
     case .triangle: return (0..<count).map { Float(2 * min($0 + 1, count - $0)) / Float(count + 1) }
     case .connes:

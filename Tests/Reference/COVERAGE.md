@@ -27,7 +27,7 @@ Run `python3 Tests/Reference/cases.py .build/reference/flac-1.5.0 --level 2 > .b
 
 ## Interoperability
 
-The bundled nine native bitstreams come from the scalar Linux encoder. Another 36 cases cover 8-bit mono, 16-bit stereo, 24-bit four-channel and 32-bit stereo PCM at all presets and pass both cross-decodes and byte comparison. Nine advanced settings cover predictor search, precision, stereo modes, multiple windows, Rice partitions and Ogg with a fixed serial. Each compares one and four workers and checks the PCM in both directions. See [interoperability inputs](interoperability.py) and [advanced settings](advanced.py).
+The bundled nine native bitstreams come from the scalar Linux encoder. The first 36 interoperability cases cover 8-bit mono, 16-bit stereo, 24-bit four-channel and 32-bit stereo PCM at all presets and pass both cross-decodes and byte comparison. Another 180 cases encode stepped, smooth, independently varying stereo, noise and mixed signals at all four depths. The bundled 24-bit stereo and 32-bit stepped fixtures also run on every fast test pass. Twelve advanced settings cover predictor search, precision, stereo modes, multiple windows, Rice partitions and Ogg with a fixed serial. Each compares one and four workers and checks the PCM in both directions. See [interoperability inputs](interoperability.py) and [advanced settings](advanced.py).
 
 The IETF corpus is pinned at `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`. The decoder checks the frame CRCs and available stream MD5s for all 64 subset and 11 uncommon files. The 11 faulty files must produce a normal error exit. See the [corpus runner](testbench.py).
 

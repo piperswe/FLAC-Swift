@@ -25,6 +25,24 @@ final class CodecTests: XCTestCase {
     }
   }
 
+  func testWidePredictorsAgainstScalarLinux() throws {
+    for (fixture, depth, preset) in [("stereo-24-5", 24, 5), ("steps-32-4", 32, 4)] {
+      let file = try XCTUnwrap(
+        Bundle.module.url(forResource: fixture, withExtension: "flac", subdirectory: "Fixtures"))
+      let reference = try Array(Data(contentsOf: file))
+      let decoded = try FLACDecoder.decode(reference).flatMap(\.samples)
+      XCTAssertEqual(decoded.count, 12289 * 2)
+      let format = try PCMFormat(sampleRate: 44100, channels: 2, bitsPerSample: depth)
+      var options = try EncoderOptions(level: preset)
+      options.verify = true
+      for workers in [1, 4] {
+        options.threads = workers
+        let bytes = try FLACEncoder.encode(decoded, format: format, options: options)
+        XCTAssertTrue(bytes == reference, "\(fixture) with \(workers) workers")
+      }
+    }
+  }
+
   func testReferenceEncoding() throws {
     let format = try PCMFormat(sampleRate: 44100, channels: 2, bitsPerSample: 16)
     for level in 0...8 {
