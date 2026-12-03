@@ -1,0 +1,21 @@
+Tests/Reference/PERFORMANCE.md
+  s_b6d7c82804d32b::t_842bc92507c2c8 21-35
+Sources/FLACToolSupport/PCMFiles.swift
+  s_b6d7c82804d32b::t_ea08a0bd9c1dc0 36-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e6b5accb79cc5282026a6b4298b00f8443404b7",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
