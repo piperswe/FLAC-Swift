@@ -23,9 +23,10 @@ A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata forma
 - [x] Run the libraries and tools on macOS and Linux. Build the Swift, C and C++ libraries for iOS 15, tvOS 15, watchOS 8 and visionOS 1 simulators. [Platform CI](https://github.com/piperswe/FLAC-Swift/actions/runs/47124731972)
 - [x] Measure throughput, peak memory and thread scaling against optimized libFLAC. Optimize PCM checksums, sample conversion and frame assembly, then repeat the byte comparisons. [Measurements](Tests/Reference/PERFORMANCE.md)
 - [x] Bound memory use when streaming large PCM inputs on macOS and check encode and decode peak RSS as the input grows. [Pipe regression](Tests/Reference/pipe-encoding.py)
+- [x] Scan damaged input for the full frame sync code across chunk boundaries and preserve the upstream recovery callbacks. [Streaming tests](Tests/FLACTests/StreamingTests.swift)
 - [x] Build a clean consumer first with the development Ogg revision, then with the published Ogg-Swift 0.1.0 tag. [Dependency verification](Tests/Reference/dependency.py)
 - [x] Run the combined level-zero verifier, including all nine original drivers against the Swift-built products on both desktops.
-- [ ] Pass the hosted macOS arm64 level-two release run with Ogg-Swift 0.1.0. [macOS release jobs](https://github.com/piperswe/FLAC-Swift/actions/runs/47184238196)
+- [ ] Pass the hosted macOS arm64 level-two release run with Ogg-Swift 0.1.0. [Release verification runs](https://github.com/piperswe/FLAC-Swift/actions/workflows/verification.yml)
 - [x] Pass the full Linux x86-64 level-two release run with Ogg-Swift 0.1.0. [Linux job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318042704)
 - [x] Finish the default `Tests/Reference/verify.sh` release command with both desktop suites, the benchmark and clean downstream resolution in one run.
 

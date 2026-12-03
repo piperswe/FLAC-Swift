@@ -110,6 +110,28 @@ final class StreamingTests: XCTestCase {
     XCTAssertEqual(tail.flatMap(\.samples), Array(input.dropFirst(16)))
   }
 
+  func testRecoveryFindsSplitSyncAfterRepeatedFFBytes() throws {
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
+    let samples: [Int32] = [1, -2, 3]
+    let bytes = try FLACEncoder.encode(samples, format: format)
+    let audio = try FLACMetadata(bytes).audioOffset
+    var issues: [FLACDecoder.RecoveryIssue] = []
+    var frames: [PCMFrame] = []
+    let decoder = FLACDecoder(recoverErrors: true, onRecovery: { issues.append($0) }) {
+      frames.append($0)
+    }
+    try decoder.feed(Array(bytes[..<audio]))
+    let garbage = Array(repeating: UInt8(0xff), count: 65536)
+    try decoder.feed(garbage)
+    try decoder.feed([0xfa, bytes[audio]])
+    try decoder.feed(Array(bytes[(audio + 1)...]))
+    try decoder.feed([0xff])
+    try decoder.finish()
+    XCTAssertEqual(issues, [.lostSync, .lostSync])
+    XCTAssertEqual(frames.flatMap(\.samples), samples)
+    XCTAssertEqual(frames.first?.encodedByteOffset, UInt64(audio + garbage.count + 1))
+  }
+
   func testLeadingID3TagAcrossChunkBoundariesAndMetadataEdits() throws {
     let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
     let pcm: [Int32] = [100, -200, 300, -400]

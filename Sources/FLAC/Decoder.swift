@@ -133,10 +133,18 @@ public final class FLACDecoder {
     }
     let info = metadata?.streamInfo
     while offset < pending.count {
-      if (seekingFirstFrame || recover) && pending[offset] != 255 {
-        try lostSync()
-        offset += 1
-        continue
+      if seekingFirstFrame || recover {
+        // Only enter the frame parser at a 15-bit sync code. A final 0xff
+        // in this chunk may be the first byte of the next frame.
+        let start = offset
+        while offset < pending.count {
+          if pending[offset] == 0xff,
+            offset + 1 == pending.count || pending[offset + 1] & 0xfe == 0xf8
+          { break }
+          offset += 1
+        }
+        if offset != start { try lostSync() }
+        if offset == pending.count || (!final && offset + 1 == pending.count) { break }
       }
       let decoded: DecodedFrame
       do {
