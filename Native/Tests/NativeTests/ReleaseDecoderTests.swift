@@ -267,89 +267,28 @@ final class ReleaseDecoderTests: XCTestCase {
     }
   }
 
-  private enum Rule {
-    case all(Bool)
-    case type(FLAC__MetadataType, Bool)
-    case application(String, Bool)
-    func apply(_ decoder: UnsafeMutablePointer<FLAC__StreamDecoder>) -> Int32 {
-      switch self {
-      case .all(let respond):
-        return respond
-          ? FLAC__stream_decoder_set_metadata_respond_all(decoder)
-          : FLAC__stream_decoder_set_metadata_ignore_all(decoder)
-      case .type(let type, let respond):
-        return respond
-          ? FLAC__stream_decoder_set_metadata_respond(decoder, type)
-          : FLAC__stream_decoder_set_metadata_ignore(decoder, type)
-      case .application(let id, let respond):
-        let bytes = Array(id.utf8)
-        return respond
-          ? FLAC__stream_decoder_set_metadata_respond_application(decoder, bytes)
-          : FLAC__stream_decoder_set_metadata_ignore_application(decoder, bytes)
-      }
-    }
-  }
-
   func testReleaseMetadataFilters() throws {
-    let app = FLAC__METADATA_TYPE_APPLICATION
-    let comment = FLAC__METADATA_TYPE_VORBIS_COMMENT
-    typealias Case = (rules: [Rule], wanted: Set<String>)
-    let all: Set<String> = ["S", "P", "T", "This", "Here", "V", "C", "I", "U"]
-    let cases: [Case] = [
-      ([.all(true)], all), ([.all(false)], []),
-      ([.all(true), .type(comment, false)], all.subtracting(["V"])),
-      ([.all(true), .type(app, false)], all.subtracting(["This", "Here"])),
-      ([.all(true), .application("This", false)], all.subtracting(["This"])),
-      (
-        [.all(true), .application("This", false), .application("Here", false)],
-        all.subtracting(["This", "Here"])
-      ),
-      ([.all(false), .type(comment, true)], ["V"]),
-      ([.all(false), .type(app, true)], ["This", "Here"]),
-      ([.all(false), .application("This", true)], ["This"]),
-      ([.all(false), .application("This", true), .application("Here", true)], ["This", "Here"]),
-      ([.all(true), .type(app, false), .application("This", true)], all.subtracting(["Here"])),
-      ([.all(false), .type(app, true), .application("This", false)], ["Here"]),
-    ]
-    func serialized(_ header: FLACMetadata, _ wanted: Set<String>) throws -> [[UInt8]] {
-      let blocks: [MetadataBlock] = [.streamInfo(header.streamInfo)] + header.blocks
-      return try blocks.enumerated().compactMap { index, block in
-        let bytes = try block.serialized(last: index == blocks.count - 1)
-        let label: String
-        switch block.type {
-        case 0: label = "S"
-        case 1: label = "P"
-        case 2: label = String(decoding: bytes[4..<8], as: UTF8.self)
-        case 3: label = "T"
-        case 4: label = "V"
-        case 5: label = "C"
-        case 6: label = "I"
-        default: label = "U"
-        }
-        return wanted.contains(label) ? bytes : nil
-      }
-    }
     let extended = Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? 0
     for name in fixtures {
       let file = try ReleaseFixtures.file(name)
       let chained = name.contains("chained")
       let data = Array(try Data(contentsOf: file))
-      let first = try FLACMetadata(file: file)
-      let main = try chained ? FLACMetadata(file: ReleaseFixtures.file("reference.oga")) : first
+      let first = file
+      let main = try chained ? ReleaseFixtures.file("reference.oga") : first
       for layer in Layer.allCases {
         let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
         defer { FLAC__stream_decoder_delete(decoder) }
-        for (i, test) in cases.enumerated() {
+        for (i, test) in ReleaseFixtures.metadataFilters.enumerated() {
           // Run every filter in fast mode and the full layer/format matrix at level 2.
           if extended < 2 && i % 4 != Layer.allCases.firstIndex(of: layer) { continue }
           let input = DecoderInput(data)
           for rule in test.rules { XCTAssertEqual(rule.apply(decoder), 1) }
           XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, 1), 1)
           try start(decoder, file: file, layer: layer, input: input, chained: chained)
-          let expected = try serialized(main, test.wanted)
+          let expected = try ReleaseFixtures.serialized(main, test.wanted)
           if chained {
             XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_link(decoder), 1)
-            XCTAssertEqual(input.blocks, try serialized(first, test.wanted))
+            XCTAssertEqual(input.blocks, try ReleaseFixtures.serialized(first, test.wanted))
             XCTAssertEqual(FLAC__stream_decoder_finish_link(decoder), 1)
             input.blocks.removeAll()
           }
@@ -359,7 +298,7 @@ final class ReleaseDecoderTests: XCTestCase {
           if chained && layer != .stream {
             input.blocks.removeAll()
             XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), 1)
-            XCTAssertEqual(input.blocks, try serialized(first, test.wanted))
+            XCTAssertEqual(input.blocks, try ReleaseFixtures.serialized(first, test.wanted))
             input.blocks.removeAll()
             XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, UInt64(linkSamples)), 1)
             XCTAssertEqual(input.blocks, expected)
@@ -368,6 +307,26 @@ final class ReleaseDecoderTests: XCTestCase {
           XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
         }
       }
+    }
+  }
+}
+
+extension ReleaseMetadataRule {
+  fileprivate func apply(_ decoder: UnsafeMutablePointer<FLAC__StreamDecoder>) -> Int32 {
+    switch self {
+    case .all(let respond):
+      return respond
+        ? FLAC__stream_decoder_set_metadata_respond_all(decoder)
+        : FLAC__stream_decoder_set_metadata_ignore_all(decoder)
+    case .type(let type, let respond):
+      return respond
+        ? FLAC__stream_decoder_set_metadata_respond(decoder, type)
+        : FLAC__stream_decoder_set_metadata_ignore(decoder, type)
+    case .application(let id, let respond):
+      let bytes = Array(id.utf8)
+      return respond
+        ? FLAC__stream_decoder_set_metadata_respond_application(decoder, bytes)
+        : FLAC__stream_decoder_set_metadata_ignore_application(decoder, bytes)
     }
   }
 }

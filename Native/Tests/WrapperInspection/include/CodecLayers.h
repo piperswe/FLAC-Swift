@@ -47,3 +47,52 @@ struct TestEncoderView {
     bool process_interleaved(const FLAC__int32 *pcm, uint32_t n) const { return stream->process_interleaved(pcm, n); }
     bool finish() const { return stream->finish(); }
 };
+
+#include <FLAC++/decoder.h>
+
+struct TestDecoderCallbacks {
+    void *context;
+    void (*audio)(void *, uint32_t);
+    void (*metadata)(void *, const FLAC__StreamMetadata *);
+    void (*error)(void *, FLAC__StreamDecoderErrorStatus);
+};
+FLAC::Decoder::Stream *makeTestDecoder(TestIOLayer layer, FILE *input, TestDecoderCallbacks callbacks);
+void deleteTestDecoder(FLAC::Decoder::Stream *decoder);
+FLAC__StreamDecoderInitStatus openTestDecoder(FLAC::Decoder::Stream *decoder, TestIOLayer layer,
+                                              bool ogg, FILE *input, const char *path);
+struct TestDecoderView {
+    FLAC::Decoder::Stream *stream;
+#define DECODER_CALL(result, name) result name() const { return stream->name(); }
+    DECODER_CALL(bool, is_valid)
+    DECODER_CALL(bool, get_md5_checking)
+    DECODER_CALL(bool, reset)
+    DECODER_CALL(bool, flush)
+    DECODER_CALL(bool, finish)
+    DECODER_CALL(bool, finish_link)
+    DECODER_CALL(bool, skip_single_link)
+    DECODER_CALL(bool, skip_single_frame)
+    DECODER_CALL(bool, process_single)
+    DECODER_CALL(bool, process_until_end_of_stream)
+    DECODER_CALL(bool, process_until_end_of_metadata)
+    DECODER_CALL(bool, process_until_end_of_link)
+    DECODER_CALL(FLAC__StreamDecoderState, get_state)
+    DECODER_CALL(FLAC__ChannelAssignment, get_channel_assignment)
+    DECODER_CALL(uint32_t, get_channels)
+    DECODER_CALL(uint32_t, get_bits_per_sample)
+    DECODER_CALL(uint32_t, get_sample_rate)
+    DECODER_CALL(uint32_t, get_blocksize)
+    DECODER_CALL(bool, set_metadata_respond_all)
+    DECODER_CALL(bool, set_metadata_ignore_all)
+#undef DECODER_CALL
+#define DECODER_ARG(result, name, type) result name(type n) const { return stream->name(n); }
+    DECODER_ARG(bool, set_decode_chained_stream, bool)
+    DECODER_ARG(bool, set_md5_checking, bool)
+    DECODER_ARG(bool, set_ogg_serial_number, long)
+    DECODER_ARG(bool, seek_absolute, FLAC__uint64)
+    DECODER_ARG(int32_t, get_link_lengths, FLAC__uint64 **)
+    DECODER_ARG(bool, set_metadata_respond, FLAC__MetadataType)
+    DECODER_ARG(bool, set_metadata_ignore, FLAC__MetadataType)
+    DECODER_ARG(bool, set_metadata_respond_application, const FLAC__byte *)
+    DECODER_ARG(bool, set_metadata_ignore_application, const FLAC__byte *)
+#undef DECODER_ARG
+};

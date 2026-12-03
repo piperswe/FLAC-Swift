@@ -82,3 +82,6 @@ src/test_libFLAC/decoders.c	348-479	ported	ReleaseDecoderTests/testReleaseMetada
 src/test_libFLAC/decoders.c	493-1040	ported	ReleaseDecoderTests/testReleaseDecoderLayersAndSeeking
 src/test_libFLAC/decoders.c	1041-1430	ported	ReleaseDecoderTests/testReleaseMetadataFilters
 src/test_libFLAC++/encoders.cpp	200-542	ported	WrapperEncoderTests/testReleaseEncoderLayers
+src/test_libFLAC++/decoders.cpp	335-476	ported	WrapperDecoderTests/testReleaseMetadataFilters
+src/test_libFLAC++/decoders.cpp	515-885	ported	WrapperDecoderTests/testReleaseDecoderLayers
+src/test_libFLAC++/decoders.cpp	897-1279	ported	WrapperDecoderTests/testReleaseMetadataFilters
