@@ -1,0 +1,27 @@
+Native/Sources/Exports/Decoder.swift
+  s_b6d7c82804d32b::t_a6caf09e20cc38 178,235-237,243-251,385
+Sources/FLAC/Decoder.swift
+  s_b6d7c82804d32b::t_99b7deada47d46 30,191,200-203,248
+Sources/FLAC/Frame.swift
+  s_b6d7c82804d32b::t_a6dde3d298e5f9 19-20
+Tests/FLACTests/StreamingTests.swift
+  s_b6d7c82804d32b::t_fd17c7d294942a 81-85,89-91
+Tests/Reference/corpus-pcm.c
+  s_b6d7c82804d32b::t_763ba6877d4a58 64-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6cd84a3e4ff3772a759a6268188d31ec6cf2362",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
