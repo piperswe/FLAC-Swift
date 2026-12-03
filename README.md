@@ -2,7 +2,31 @@
 
 A Swift 6.1 implementation of the FLAC 1.5.0 encoder, decoder and metadata format, with SwiftPM products `FLAC`, `flac`, `metaflac`, `flacdiff` and `flactimer`. The native FLAC bitstream and PCM processing code lives in Swift. Ogg FLAC uses Ogg-Swift 0.1.x. The package lockfiles select [Ogg-Swift 0.1.0](https://github.com/piperswe/Ogg-Swift/releases/tag/0.1.0).
 
-The port is under development. See the [verification inventory](Tests/Reference/COVERAGE.md) for the upstream drivers, compatibility gaps and the distinction between tests run against Xiph's build and tests run against this package.
+## Milestones
+
+### Codec, tools and bindings
+
+- [x] Pin the FLAC 1.5.0 archive and build the scalar Linux x86-64 reference with Ogg, C++ and threading. [Reference build](Tests/Reference/linux-reference.sh)
+- [x] Implement native and Ogg FLAC decoding in Swift, including frame CRCs, stream MD5, incremental input and ordered error recovery.
+- [x] Implement compression presets 0–8, fixed and LPC prediction, Rice partitions, stereo assignment, verification and ordered multithreaded encoding.
+- [x] Support planar and interleaved PCM, file and callback I/O, explicit finalization, and seeking through native and chained Ogg streams.
+- [x] Port the three metadata access levels, including ownership, padding, unknown blocks and edits that preserve encoded audio.
+- [x] Port `flac` and `metaflac`, including PCM containers, foreign metadata, sample ranges, cuesheets, pictures, ReplayGain and pipe I/O.
+- [x] Port `flacdiff`, `flactimer` and the file examples. Exercise the streaming API from a downstream Swift package. [Examples](Examples)
+- [x] Export all 299 public C symbols and run the four original C and C++ file clients through both standalone compilers and SwiftPM. [Native client checks](Tests/Reference/native-clients.sh)
+
+### Compatibility and release verification
+
+- [x] Translate all nine upstream drivers, map 10,995 level-two cases and parameter combinations to Swift tests, and reproduce all 432 generated PCM fixtures. [Case inventory](Tests/Reference/COVERAGE.md)
+- [x] Compare frame data and decoded PCM on all 75 valid IETF files, reject the 11 faulty files and compare recovery callbacks on eight damaged streams. [Corpus verification](Tests/Reference/testbench.py)
+- [x] Match 387 pinned Linux bitstreams on both desktop architectures and cross-decode the results. Verify 15 advanced encoder settings with one and four workers. [Reference hashes](Tests/Reference/encoder-linux-x86_64.sha256)
+- [x] Run the libraries and tools on macOS and Linux. Build the Swift, C and C++ libraries for iOS 15, tvOS 15, watchOS 8 and visionOS 1 simulators. [Platform CI](https://github.com/piperswe/FLAC-Swift/actions/runs/47124731972)
+- [x] Measure throughput, peak memory and thread scaling against optimized libFLAC. Optimize PCM checksums, sample conversion and frame assembly, then repeat the byte comparisons. [Measurements](Tests/Reference/PERFORMANCE.md)
+- [x] Build a clean consumer first with the development Ogg revision, then with the published Ogg-Swift 0.1.0 tag. [Dependency verification](Tests/Reference/dependency.py)
+- [x] Run the combined level-zero verifier, including all nine original drivers against the Swift-built products on both desktops.
+- [ ] Pass the full macOS arm64 level-two release run with Ogg-Swift 0.1.0. [macOS job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318044007)
+- [ ] Pass the full Linux x86-64 level-two release run with Ogg-Swift 0.1.0. [Linux job](https://github.com/piperswe/FLAC-Swift/actions/runs/47124775033/job/144318042704)
+- [ ] Finish the default `Tests/Reference/verify.sh` release command with both desktop suites, the benchmark and clean downstream resolution in one run.
 
 ## Build and use
 
