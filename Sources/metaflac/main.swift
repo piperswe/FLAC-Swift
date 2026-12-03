@@ -121,69 +121,34 @@ private struct Command {
   var operations: [(String, String?)] = []
   var files: [String] = [], output: String?, prefix: Bool?, usePadding = true
   var types: Set<String>?, excluded: Set<String>?, numbers: Set<Int>?
-  static let optionsWithValue: Set<String> = [
-    "--output-name",
-    "--set-md5sum",
-    "--set-min-blocksize",
-    "--set-max-blocksize",
-    "--set-min-framesize",
-    "--set-max-framesize",
-    "--set-sample-rate",
-    "--set-channels",
-    "--set-bps",
-    "--set-total-samples",
-    "--show-tag",
-    "--remove-all-tags-except",
-    "--remove-tag",
-    "--remove-first-tag",
-    "--set-tag",
-    "--set-tag-from-file",
-    "--import-tags-from",
-    "--export-tags-to",
-    "--import-cuesheet-from",
-    "--export-cuesheet-to",
-    "--import-picture-from",
-    "--export-picture-to",
-    "--add-seekpoint",
-    "--add-padding",
-    "--block-number",
-    "--block-type",
-    "--except-block-type",
-    "--data-format",
-    "--application-data-format",
-    "--from-file",
-  ]
+  static let syntax = CommandOptions(
+    flags: [
+      "--preserve-modtime", "--with-filename", "--no-filename", "--no-utf8-convert",
+      "--dont-use-padding", "--no-cued-seekpoints", "--show-md5sum", "--show-min-blocksize",
+      "--show-max-blocksize", "--show-min-framesize", "--show-max-framesize", "--show-sample-rate",
+      "--show-channels", "--show-bps", "--show-total-samples", "--show-vendor-tag",
+      "--show-all-tags", "--remove-all-tags", "--add-replay-gain", "--scan-replay-gain",
+      "--remove-replay-gain", "--help", "--version", "--list", "--append", "--remove",
+      "--remove-all", "--merge-padding", "--sort-padding",
+    ],
+    required: [
+      "--output-name", "--set-md5sum", "--set-min-blocksize", "--set-max-blocksize",
+      "--set-min-framesize", "--set-max-framesize", "--set-sample-rate", "--set-channels",
+      "--set-bps", "--set-total-samples", "--show-tag", "--remove-all-tags-except", "--remove-tag",
+      "--remove-first-tag", "--set-tag", "--set-tag-from-file", "--import-tags-from",
+      "--export-tags-to", "--import-cuesheet-from", "--export-cuesheet-to", "--import-picture-from",
+      "--export-picture-to", "--add-seekpoint", "--add-padding", "--block-number", "--block-type",
+      "--except-block-type", "--data-format", "--application-data-format", "--from-file",
+    ],
+    shortNames: [
+      "o": "--output-name"
+    ])
   init(_ args: [String]) throws {
-    var i = 0
-    while i < args.count {
-      let arg = args[i]
-      i += 1
-      if arg == "--" {
-        files += args[i...]
-        break
-      }
-      if arg == "-o" {
-        guard i < args.count else { throw FLACError.invalid(arg) }
-        output = args[i]
-        i += 1
-        continue
-      }
-      if !arg.hasPrefix("--") {
-        files.append(arg)
-        continue
-      }
-      let tokens = arg.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-      let name = String(tokens[0])
-      var value = tokens.count == 2 ? String(tokens[1]) : nil
-      if Self.optionsWithValue.contains(name) {
-        if value == nil {
-          guard i < args.count else { throw FLACError.invalid(name) }
-          value = args[i]
-          i += 1
-        }
-      } else if value != nil {
-        throw FLACError.invalid(name)
-      }
+    let parsed = try Self.syntax.parse(args)
+    files = parsed.files
+    for option in parsed.options {
+      let name = option.name
+      let value = option.argument
       switch name {
       case "--version":
         print("metaflac 1.5.0")

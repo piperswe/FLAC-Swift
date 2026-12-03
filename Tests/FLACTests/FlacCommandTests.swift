@@ -6,6 +6,38 @@
   import FLACToolSupport
 
   final class FlacCommandTests: XCTestCase {
+    func testClusteredOptionsAndLiteralFilenames() throws {
+      let work = try CommandTestDirectory()
+      defer { try? FileManager.default.removeItem(at: work.url) }
+      let source = work.fixtures.appendingPathComponent("level-5.flac")
+      try FileManager.default.copyItem(at: source, to: work.file("-bsource.flac"))
+      try work.run("flac", ["-dfo-linput.wav", "--", "-bsource.flac"])
+      try work.run("flac", ["-8sfVb576", "--no-seekt", "-o", "-boutput.flac", "--", "-linput.wav"])
+      try work.run(
+        "flac",
+        [
+          "--best", "-s", "--force", "--verify", "--blocksize=576",
+          "--no-seektable", "--output-name=other.flac", "--", "-linput.wav",
+        ])
+      XCTAssertEqual(
+        try Data(contentsOf: work.file("-boutput.flac")),
+        try Data(contentsOf: work.file("other.flac")))
+      try work.run("metaflac", ["-oedited.flac", "--set-tag=TITLE=literal", "--", "-boutput.flac"])
+      XCTAssertEqual(
+        try work.run("metaflac", ["--show-t", "TITLE", "edited.flac"], success: false), Data())
+      XCTAssertEqual(
+        try work.run("metaflac", ["--show-ta", "TITLE", "edited.flac"]),
+        Data("TITLE=literal\n".utf8))
+      XCTAssertEqual(try work.run("flac", ["--vers"]), Data("flac 1.5.0\n".utf8))
+      for flags in [
+        ["--hel=x"], ["--help", "--ver"], ["-9"], ["-dta"], ["--test", "--skip=1"],
+        ["-d", "--sign=signed"], ["-d", "--force-aiff-format", "--force-rf64-format"],
+      ] {
+        try work.run("flac", flags + [source.path], success: false)
+      }
+      try work.run("metaflac", ["--version", "--show-m"], success: false)
+    }
+
     func testFlacToFlacMetadata() throws {
       let work = try CommandTestDirectory()
       defer { try? FileManager.default.removeItem(at: work.url) }

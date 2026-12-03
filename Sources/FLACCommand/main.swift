@@ -39,47 +39,86 @@ struct Command {
   var seekSpecifications: [String] = []
   var inputSize: Int?, minimumPartition: Int?, apodization: String?
   var allowVerbatim = true, allowConstant = true, allowFixed = true, recover = false
+  static let syntax = CommandOptions(
+    flags: [
+      "--help", "--version", "--decode", "--analyze", "--test", "--stdout", "--silent",
+      "--totally-silent", "--warnings-as-errors", "--force", "--delete-input-file",
+      "--preserve-modtime", "--keep-foreign-metadata", "--keep-foreign-metadata-if-present",
+      "--decode-through-errors", "--no-cued-seekpoints", "--compression-level-0",
+      "--compression-level-1", "--compression-level-2", "--compression-level-3",
+      "--compression-level-4", "--compression-level-5", "--compression-level-6",
+      "--compression-level-7", "--compression-level-8", "--compression-level-9", "--best", "--fast",
+      "--verify", "--force-raw-format", "--force-aiff-format", "--force-rf64-format",
+      "--force-wave64-format", "--force-legacy-wave-format", "--force-extensible-wave-format",
+      "--force-aiff-c-none-format", "--force-aiff-c-sowt-format", "--lax", "--replay-gain",
+      "--ignore-chunk-sizes", "--ogg", "--decode-chained-stream", "--exhaustive-model-search",
+      "--mid-side", "--adaptive-mid-side", "--qlp-coeff-precision-search",
+      "--error-on-compression-fail", "--limit-min-bitrate", "--residual-gnuplot", "--residual-text",
+      "--no-preserve-modtime", "--no-decode-through-errors", "--no-silent", "--no-force",
+      "--no-seektable", "--no-delete-input-file", "--no-keep-foreign-metadata", "--no-replay-gain",
+      "--no-ignore-chunk-sizes", "--no-utf8-convert", "--no-lax", "--no-ogg",
+      "--no-exhaustive-model-search", "--no-mid-side", "--no-adaptive-mid-side",
+      "--no-qlp-coeff-prec-search", "--no-padding", "--no-verify", "--no-warnings-as-errors",
+      "--no-residual-gnuplot", "--no-residual-text", "--no-error-on-compression-fail",
+      "--disable-constant-subframes", "--disable-fixed-subframes", "--disable-verbatim-subframes",
+      "--no-md5-sum",
+    ],
+    required: [
+      "--output-prefix", "--output-name", "--skip", "--until", "--channel-map", "--cue",
+      "--cuesheet", "--picture", "--tag", "--tag-from-file", "--seekpoint", "--padding",
+      "--serial-number", "--blocksize", "--max-lpc-order", "--apodization", "--qlp-coeff-precision",
+      "--rice-partition-order", "--threads", "--endian", "--channels", "--bps", "--sample-rate",
+      "--sign", "--input-size",
+    ],
+    optional: [
+      "--apply-replaygain-which-is-not-lossless"
+    ],
+    shortNames: [
+      "h": "--help", "v": "--version", "d": "--decode", "a": "--analyze", "t": "--test",
+      "c": "--stdout", "s": "--silent", "w": "--warnings-as-errors", "f": "--force",
+      "o": "--output-name", "F": "--decode-through-errors", "T": "--tag", "0": "--fast",
+      "1": "--compression-level-1", "2": "--compression-level-2", "3": "--compression-level-3",
+      "4": "--compression-level-4", "5": "--compression-level-5", "6": "--compression-level-6",
+      "7": "--compression-level-7", "8": "--best", "9": "--compression-level-9", "V": "--verify",
+      "S": "--seekpoint", "P": "--padding", "b": "--blocksize", "e": "--exhaustive-model-search",
+      "l": "--max-lpc-order", "A": "--apodization", "m": "--mid-side", "M": "--adaptive-mid-side",
+      "p": "--qlp-coeff-precision-search", "q": "--qlp-coeff-precision",
+      "r": "--rice-partition-order", "j": "--threads",
+    ])
   init(_ arguments: [String]) throws {
-    let arguments = arguments.flatMap { arg -> [String] in
-      if arg.count > 2, arg.first == "-", let flag = arg.dropFirst().first,
-        "jlrbqAPSTo".contains(flag)
-      {
-        return ["-" + String(flag), String(arg.dropFirst(2))]
+    let parsed = try Self.syntax.parse(arguments)
+    inputs = parsed.files
+    do {
+      try apply(parsed.options)
+    } catch {
+      if !quietErrors {
+        FileHandle.standardError.write(Data("flac: \(error)\n".utf8))
+        print("Type \"flac\" for a usage summary or \"flac --help\" for all options")
       }
-      return [arg]
+      exit(1)
     }
-    var i = 0
-    while i < arguments.count {
-      let argument = arguments[i]
-      i += 1
-      if argument == "--" {
-        inputs += arguments[i...]
-        break
-      }
-      if argument == "-" || !argument.hasPrefix("-") {
-        inputs.append(argument)
-        continue
-      }
-      let pair = argument.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-      let name = String(pair[0])
-      func value() throws -> String {
-        if pair.count == 2 { return String(pair[1]) }
-        guard i < arguments.count else { throw FLACError.invalid("missing value for " + name) }
-        defer { i += 1 }
-        return arguments[i]
-      }
+  }
+
+  private mutating func apply(_ options: [CommandOption]) throws {
+    var showVersion = false
+    var showHelp = false
+    var testing = false
+    var analyzing = false
+    for option in options {
+      let name = option.name
+      let value = option.value
       func number() throws -> Int {
         guard let n = Int(try value()), n >= 0 else { throw FLACError.invalid(name) }
         return n
       }
       switch name {
-      case "--version", "-v":
-        print("flac 1.5.0")
-        exit(0)
-      case "--help", "-h":
-        print(commandHelp)
-        exit(0)
-      case "--no-adaptive-mid-side": loose = false
+      case "--version":
+        showVersion = true
+      case "--help":
+        showHelp = true
+      case "--no-adaptive-mid-side", "--no-mid-side":
+        midSide = false
+        loose = false
       case "--no-force": force = false
       case "--no-exhaustive-model-search": exhaustive = false
       case "--no-verify": verify = false
@@ -91,14 +130,13 @@ struct Command {
       case "--no-delete-input-file": deleteInput = false
       case "--preserve-modtime": preserveTime = true
       case "--no-preserve-modtime": preserveTime = false
-      case "--cued-seekpoints": cueSeekpoints = true
       case "--no-cued-seekpoints": cueSeekpoints = false
       case "--replay-gain": replayGain = true
       case "--no-replay-gain": replayGain = false
       case "--picture": pictures.append(try readPicture(value()))
       case "--tag-from-file":
         tags.append(try vorbisTag(value(), fromFile: true))
-      case "--analyze", "-a": mode = .analyze
+      case "--analyze": analyzing = true
       case "--force-legacy-wave-format":
         waveExtensible = false
         kind = "wav"
@@ -113,13 +151,13 @@ struct Command {
       case "--no-md5-sum": makeMD5 = false
       case "--residual-text": residualText = true
       case "--no-residual-text": residualText = false
-      case "--decode", "-d": mode = .decode
-      case "--test", "-t": mode = .test
-      case "--force", "-f": force = true
-      case "--stdout", "-c": stdout = true
+      case "--decode": mode = .decode
+      case "--test": testing = true
+      case "--force": force = true
+      case "--stdout": stdout = true
       case "--apply-replaygain-which-is-not-lossless":
-        gainSpec = try GainSpecification(pair.count > 1 ? String(pair[1]) : nil)
-      case "--warnings-as-errors", "-w": warningsAsErrors = true
+        gainSpec = try GainSpecification(option.argument)
+      case "--warnings-as-errors": warningsAsErrors = true
       case "--no-warnings-as-errors": warningsAsErrors = false
       case "--totally-silent": quietErrors = true
       case "--no-silent": quietErrors = false
@@ -127,22 +165,24 @@ struct Command {
       case "--no-lax": lax = false
       case "--error-on-compression-fail": errorOnCompressionFail = true
       case "--no-error-on-compression-fail": errorOnCompressionFail = false
-      case "--silent", "-s", "--no-utf8-convert": break
-      case "--decode-through-errors", "-F": recover = true
+      case "--silent": quietErrors = false
+      case "--no-utf8-convert": break
+      case "--decode-through-errors": recover = true
       case "--limit-min-bitrate": limitMinimumBitrate = true
       case "--input-size": inputSize = try number()
       case "--channel-map":
         guard try value() == "none" else { throw FLACError.invalid(name) }
         channelMap = false
       case "--keep-foreign-metadata", "--keep-foreign-metadata-if-present": keepForeign = true
-      case "--qlp-coeff-prec-search", "--qlp-coeff-precision-search", "-p": precisionSearch = true
+      case "--qlp-coeff-precision-search": precisionSearch = true
       case "--disable-verbatim-subframes": allowVerbatim = false
       case "--disable-constant-subframes": allowConstant = false
       case "--disable-fixed-subframes": allowFixed = false
-      case "--apodization", "-A": apodization = (apodization.map { $0 + ";" } ?? "") + (try value())
-      case "--seekpoint", "-S":
+      case "--apodization": apodization = (apodization.map { $0 + ";" } ?? "") + (try value())
+      case "--seekpoint":
         let v = try value()
         if v == "-" {
+          seekSpecifications.removeAll()
           seektable = false
         } else {
           seekSpecifications.append(v)
@@ -153,20 +193,23 @@ struct Command {
       case "--force-raw-format": raw = true
       case "--force-aiff-c-sowt-format": kind = "sowt"
       case "--force-aiff-format": kind = "aiff"
-      case "--force-aiff-c-none-format", "--force-aiff-c-format": kind = "aifc"
+      case "--force-aiff-c-none-format": kind = "aifc"
       case "--force-rf64-format": kind = "rf64"
       case "--force-wave64-format": kind = "w64"
       case "--ogg": ogg = true
-      case "--verify", "-V": verify = true
-      case "--exhaustive-model-search", "-e": exhaustive = true
-      case "--mid-side", "-m": midSide = true
-      case "--adaptive-mid-side", "-M":
+      case "--verify": verify = true
+      case "--exhaustive-model-search": exhaustive = true
+      case "--mid-side":
+        midSide = true
+        loose = false
+      case "--adaptive-mid-side":
         midSide = true
         loose = true
-      case "--no-mid-side": midSide = false
-      case "--no-seektable": seektable = false
+      case "--no-seektable":
+        seektable = false
+        seekSpecifications.removeAll()
       case "--no-padding": padding = -1
-      case "--padding", "-P":
+      case "--padding":
         padding = try number()
         explicitPadding = true
       case "--fast": level = 0
@@ -179,20 +222,20 @@ struct Command {
       case "--channels": channels = try number()
       case "--bps": depth = try number()
       case "--sample-rate": rate = try number()
-      case "--blocksize", "-b":
+      case "--blocksize":
         let size = try number()
         guard (16...65535).contains(size) else { throw FLACError.invalid("block size") }
         blockSize = size
-      case "--threads", "-j": threads = try number()
-      case "--max-lpc-order", "-l": lpc = try number()
-      case "--rice-partition-order", "-r":
+      case "--threads": threads = try number()
+      case "--max-lpc-order": lpc = try number()
+      case "--rice-partition-order":
         let range = try value().components(separatedBy: ",")
         guard let upper = range.last.flatMap(Int.init), range.count <= 2 else {
           throw FLACError.invalid(name)
         }
         partitions = upper
         minimumPartition = range.count == 2 ? Int(range[0]) : 0
-      case "--qlp-coeff-precision", "-q": precision = try number()
+      case "--qlp-coeff-precision": precision = try number()
       case "--serial-number":
         guard let n = Int32(try value()) else { throw FLACError.invalid(name) }
         serial = UInt32(bitPattern: n)
@@ -208,38 +251,60 @@ struct Command {
       case "--skip": skipText = try value()
       case "--until": until = try value()
       case "--output-prefix": outputPrefix = try value()
-      case "--output-name", "-o": output = try value()
-      case "--tag", "-T": tags.append(try vorbisTag(value()))
-      default:
-        if name.count == 2, let n = Int(name.dropFirst()), (0...8).contains(n) {
-          level = n
-        } else if name.hasPrefix("-"), !name.hasPrefix("--"),
-          name.dropFirst().allSatisfy({ "adfcstV".contains($0) })
-        {
-          for flag in name.dropFirst() {
-            switch flag {
-            case "a": mode = .analyze
-            case "d": mode = .decode
-            case "t": mode = .test
-            case "c": stdout = true
-            case "f": force = true
-            case "V": verify = true
-            default: break
-            }
-          }
-        } else {
-          throw FLACError.unsupported(argument)
-        }
+      case "--output-name": output = try value()
+      case "--tag": tags.append(try vorbisTag(value()))
+      case "--compression-level-9": throw FLACError.invalid("compression level '9' is reserved")
+      default: throw FLACError.unsupported(name)
       }
+    }
+    if showVersion {
+      print("flac 1.5.0")
+      exit(0)
+    }
+    if showHelp {
+      print(commandHelp)
+      exit(0)
+    }
+    if inputs.isEmpty {
+      if !quietErrors { print(commandShortHelp) }
+      exit(0)
+    }
+    if testing { mode = .test }
+    if analyzing { mode = .analyze }
+    if testing && (analyzing || skipText != nil || until != nil || cueRange != nil) {
+      throw FLACError.invalid("incompatible test mode options")
+    }
+    if cueRange != nil && (mode == .encode || skipText != nil || until != nil) {
+      throw FLACError.invalid("incompatible cue range options")
+    }
+    let forcedFormats = options.map(\.name).filter {
+      $0.hasPrefix("--force-") && $0.hasSuffix("-format")
+    }
+    if Set(forcedFormats).count > 1 {
+      throw FLACError.invalid("conflicting force format options")
+    }
+    if mode != .encode
+      && ((!raw && (signed != nil || little != nil)) || channels != nil || depth != nil
+        || rate != nil)
+    {
+      throw FLACError.invalid("incompatible PCM format options for decoding")
+    }
+    if ignoreChunkSizes && (mode != .encode || until != nil || cueFile != nil || keepForeign) {
+      throw FLACError.invalid("incompatible options for ignoring chunk sizes")
+    }
+    if keepForeign && (testing || analyzing) {
+      throw FLACError.invalid("foreign metadata requires file output")
+    }
+    if output != nil && outputPrefix != nil {
+      throw FLACError.invalid("output prefix and output name conflict")
+    }
+    if mode == .encode && cueFile != nil && inputs.count > 1 {
+      throw FLACError.invalid("cuesheet requires one input")
     }
     if followLinks
       && (mode == .encode || skipText != nil || until != nil || cueRange != nil || recover)
     {
       throw FLACError.invalid("incompatible chained-stream options")
-    }
-    if inputs.isEmpty {
-      print("Usage: flac [OPTIONS] FILE ...")
-      exit(0)
     }
     if replayGain
       && (mode != .encode || stdout || output == "-" || ogg
@@ -251,6 +316,7 @@ struct Command {
       throw FLACError.invalid("one output name for multiple files")
     }
   }
+
   func encoderOptions(for format: PCMFormat) throws -> EncoderOptions {
     var options = try EncoderOptions(level: level)
     options.threads = threads

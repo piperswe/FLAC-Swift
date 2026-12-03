@@ -1,5 +1,5 @@
 // Usage text from FLAC 1.5.0. See COPYING.GPL.
-let commandHelp = #"""
+private let heading = #"""
 ===============================================================================
 flac - Command-line FLAC encoder/decoder version 1.5.0
 Copyright (C) 2000-2009  Josh Coalson
@@ -19,6 +19,8 @@ You should have received a copy of the GNU General Public License along
 with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 ===============================================================================
+"""#
+let commandHelp = heading + "\n" + #"""
 Usage:
 
  Encoding: flac [<general/encoding/format options>] [INPUTFILE [...]]
@@ -145,4 +147,22 @@ Negative options (rightmost applied takes precedence):
       --no-silent
       --no-verify
       --no-warnings-as-errors
+"""#
+
+let commandShortHelp = heading + "\n\n" + #"""
+This is the short help; for all options use 'flac --help'; for more explanation
+and examples please consult the manual. This manual is often distributed
+alongside the program as a man page or an HTML file. It can also be found
+online at https://xiph.org/flac/documentation_tools_flac.html
+
+To encode:
+  flac [-#] [INPUTFILE [...]]
+
+  -# is -0 (fastest compression) to -8 (highest compression); -5 is the default
+
+To decode:
+  flac -d [INPUTFILE [...]]
+
+To test:
+  flac -t [INPUTFILE [...]]
 """#
