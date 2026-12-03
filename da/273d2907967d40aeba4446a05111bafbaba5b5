@@ -1,0 +1,35 @@
+Tests/FLACTests/MetadataCommandTests.swift
+  s_b6d7c82804d32b::t_26deb2d824ccf6 7-50
+Sources/FLAC/Metadata.swift
+  s_b6d7c82804d32b::t_26deb2d824ccf6 154-155
+  s_b6d7c82804d32b::t_c998406669d0c5 18-19,21,151-153
+Sources/FLACCommand/Help.swift
+  s_b6d7c82804d32b::t_c998406669d0c5 1-148
+Sources/FLACToolSupport/IO.swift
+  s_b6d7c82804d32b::t_c998406669d0c5 20-23,26-42
+  s_b6d7c82804d32b::t_26deb2d824ccf6 24-25
+Sources/metaflac/Help.swift
+  s_b6d7c82804d32b::t_c998406669d0c5 1-268
+Sources/metaflac/main.swift
+  s_b6d7c82804d32b::t_c998406669d0c5 120,192,207-208,245,311,314-319,322-334,342,345,398,452-454,468
+  s_b6d7c82804d32b::t_26deb2d824ccf6 124-155,161-164,177-186,225-238,312-313,320-321,407-408,410-411,448-449
+Sources/FLACCommand/main.swift
+  s_b6d7c82804d32b::t_c998406669d0c5 65,85,87-92,181
+  s_b6d7c82804d32b::t_4e652fc8ad36de 204-206,209-212,294-296,513-514
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da273d2907967d40aeba4446a05111bafbaba5b5",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
