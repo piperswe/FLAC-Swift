@@ -1,0 +1,27 @@
+Sources/FLAC/Decoder.swift
+  s_b6d7c82804d32b::t_380693db03fd04 185
+Sources/FLAC/MD5.swift
+  s_b6d7c82804d32b::t_380693db03fd04 4-6,79-82,84-88,90-93
+Tests/Reference/case-map.tsv
+  s_b6d7c82804d32b::t_cc3c4ec220b619 88-93
+Tests/FLACTests/PrimitivesTests.swift
+  s_b6d7c82804d32b::t_380693db03fd04 7-71
+Sources/FLAC/Encoder.swift
+  s_b6d7c82804d32b::t_380693db03fd04 189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "79851923a7603a1c3038ce9b94d1f203fb4ce3a7",
+  "prompts": {},
+  "sessions": {
+    "s_b6d7c82804d32b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2398d-10cd-77f2-8635-3b6ddf648aae",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Piper McCorkle <contact@piperswe.me>"
+    }
+  }
+}
