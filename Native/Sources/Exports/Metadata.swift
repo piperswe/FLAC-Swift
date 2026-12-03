@@ -214,20 +214,7 @@ public func appendComment(
 public func getStreamInfo(_ filename: UnsafePointer<CChar>?, _ output: MetadataPointer?) -> Int32 {
   guard let filename, let output else { return 0 }
   do {
-    let data = try Data(
-      contentsOf: URL(fileURLWithPath: String(cString: filename)), options: .mappedIfSafe)
-    var info: StreamInfo?
-    if data.starts(with: [79, 103, 103, 83]) {
-      enum Stop: Error { case found }
-      let decoder = FLACDecoder(onMetadata: {
-        info = $0.streamInfo
-        throw Stop.found
-      }) { _ in }
-      do { try decoder.feed(Array(data)) } catch Stop.found {}
-    } else {
-      info = try FLACMetadata(Array(data)).streamInfo
-    }
-    guard let info else { return 0 }
+    let info = try FLACMetadata(file: URL(fileURLWithPath: String(cString: filename))).streamInfo
     output.pointee = FLAC__StreamMetadata()
     output.pointee.type = FLAC__METADATA_TYPE_STREAMINFO
     output.pointee.length = 34

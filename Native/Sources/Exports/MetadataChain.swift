@@ -1,11 +1,12 @@
 import CFLAC
-import FLAC
+@_spi(Native) import FLAC
 import Foundation
 
 private final class Chain {
   var blocks: [MetadataPointer] = []
   var url: URL?
   var headerSize = 0
+  var leadingTag: [UInt8] = []
   var status = FLAC__METADATA_CHAIN_STATUS_OK
   var ogg = false
   func clear() {
@@ -22,10 +23,11 @@ private final class Chain {
     for block in [.streamInfo(header.streamInfo)] + header.blocks {
       blocks.append(try nativeBlock(block))
     }
+    leadingTag = header.leadingTag
     headerSize = header.audioOffset
     updateLast()
   }
-  var size: Int { blocks.reduce(4) { $0 + Int($1.pointee.length) + 4 } }
+  var size: Int { blocks.reduce(leadingTag.count + 4) { $0 + Int($1.pointee.length) + 4 } }
   func paddingChange(_ use: Bool) -> Int? {
     guard use else { return nil }
     let delta = headerSize - size
@@ -102,7 +104,7 @@ public func chainReadOgg(_ h: OpaquePointer, _ path: UnsafePointer<CChar>) -> In
 public func chainTemp(_ h: OpaquePointer, _ use: Int32) -> Int32 {
   let c = chain(h)
   let tailSize = c.paddingChange(use != 0)
-  var bytes = 4
+  var bytes = c.leadingTag.count + 4
   for block in c.blocks {
     var length = Int(block.pointee.length)
     if block.pointee.type == FLAC__METADATA_TYPE_PADDING {
@@ -310,7 +312,9 @@ private func readCallbacks(
       guard n > 0, n <= chunk.count else { throw FLACError.truncated }
       if probe.count < 4 {
         probe += chunk.prefix(min(4 - probe.count, n))
-        if probe.count == 4 && probe != Array((ogg ? "OggS" : "fLaC").utf8) {
+        if probe.count == 4 && probe != Array((ogg ? "OggS" : "fLaC").utf8)
+          && (ogg || !probe.starts(with: "ID3".utf8))
+        {
           c.status = FLAC__METADATA_CHAIN_STATUS_NOT_A_FLAC_FILE
           return 0
         }
@@ -340,7 +344,7 @@ public func chainReadOggCB(
 ) -> Int32 { readCallbacks(h, io, cb, true) }
 private func encodedHeader(_ c: Chain, _ usePadding: Int32) throws -> [UInt8] {
   c.adjust(usePadding != 0)
-  var result = Array("fLaC".utf8)
+  var result = c.leadingTag + "fLaC".utf8
   for (i, b) in c.blocks.enumerated() {
     result += try swiftBlock(b).serialized(last: i == c.blocks.count - 1)
   }

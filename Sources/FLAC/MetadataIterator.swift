@@ -12,8 +12,8 @@ public final class FLACMetadataIterator {
 
   /// Byte offset of the current metadata block header in the native stream.
   public func blockOffset() throws -> Int {
-    guard index > 0 else { return 4 }
-    return try header.blocks.prefix(index - 1).reduce(42) { try $0 + 4 + $1.payload().count }
+    guard index > 0 else { return header.leadingTag.count + 4 }
+    return try header.blocks.prefix(index - 1).reduce(header.leadingTag.count + 42) { try $0 + 4 + $1.payload().count }
   }
 
   public init(file: URL) throws {

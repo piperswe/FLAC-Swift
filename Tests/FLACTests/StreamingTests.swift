@@ -67,6 +67,50 @@ final class StreamingTests: XCTestCase {
     XCTAssertThrowsError(try FLACDecoder.decode(Array((first + second).dropLast())))
   }
 
+  func testLeadingID3TagAcrossChunkBoundariesAndMetadataEdits() throws {
+    let format = try PCMFormat(sampleRate: 44100, channels: 1, bitsPerSample: 16)
+    let pcm: [Int32] = [100, -200, 300, -400]
+    let original = try FLACEncoder.encode(pcm, format: format, metadata: [.padding(128)])
+    let tag: [UInt8] = [73, 68, 51, 4, 0, 0, 0, 0, 1, 3] + Array(repeating: 0, count: 131)
+    let encoded = tag + original
+    var decoded: [Int32] = []
+    var offset: Int?
+    let decoder = FLACDecoder(onMetadata: { offset = $0.audioOffset }) { decoded += $0.samples }
+    for byte in encoded { try decoder.feed([byte]) }
+    try decoder.finish()
+    XCTAssertEqual(decoded, pcm)
+    XCTAssertEqual(offset, try FLACMetadata(original).audioOffset + tag.count)
+    var corrupt = encoded
+    corrupt[tag.count + 26] ^= 1
+    XCTAssertThrowsError(try FLACDecoder.decode(corrupt))
+    var badLength = encoded
+    badLength[9] |= 128
+    XCTAssertThrowsError(try FLACMetadata(badLength))
+    XCTAssertThrowsError(try FLACDecoder.decode(Array(tag.dropLast())))
+
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let copy = file.appendingPathExtension("copy")
+    defer { for url in [file, copy] { try? FileManager.default.removeItem(at: url) } }
+    try Data(encoded).write(to: file)
+    let iterator = try FLACMetadataIterator(file: file)
+    XCTAssertEqual(try iterator.blockOffset(), tag.count + 4)
+    XCTAssertTrue(iterator.next())
+    XCTAssertEqual(try iterator.blockOffset(), tag.count + 42)
+    for destination in [nil, copy] {
+      try FLACMetadata.edit(input: file, output: destination) {
+        $0.blocks.insert(.application(id: 7, data: [2, 3]), at: 0)
+        if destination == nil { try $0.adjustPadding() }
+      }
+      let url = destination ?? file
+      let edited = try Data(contentsOf: url)
+      let header = try FLACMetadata(file: url)
+      XCTAssertEqual(edited.prefix(tag.count), Data(tag))
+      if destination == nil { XCTAssertEqual(header.audioOffset, offset) }
+      XCTAssertEqual(edited.dropFirst(header.audioOffset), Data(encoded.dropFirst(try XCTUnwrap(offset))))
+      XCTAssertEqual(try FLACReader(file: url).read(from: 1, count: 2), [-200, 300])
+    }
+  }
+
   func testCallbackAndIntegrityFailures() throws {
     let f = try PCMFormat(sampleRate: 8000, channels: 2, bitsPerSample: 8)
     var encoded = try FLACEncoder.encode([1, 2, 3, 4], format: f)

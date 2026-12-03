@@ -222,14 +222,30 @@ public enum MetadataBlock: Equatable, Sendable {
   }
 }
 
+// ID3v2 stores its payload length in four big-endian, seven-bit digits.
+func leadingTagLength<Bytes: Collection>(_ header: Bytes) throws -> Int where Bytes.Element == UInt8 {
+  guard header.starts(with: "ID3".utf8) else { return 0 }
+  let size = header.dropFirst(6).prefix(4)
+  guard size.count == 4 else { throw FLACError.truncated }
+  var length = 0
+  for digit in size {
+    guard digit < 128 else { throw FLACError.invalid("ID3v2 length") }
+    length = length * 128 + Int(digit)
+  }
+  return 10 + length
+}
+
 public struct FLACMetadata: Sendable {
   public var streamInfo: StreamInfo
   public var blocks: [MetadataBlock]
   public let audioOffset: Int
+  @_spi(Native) public let leadingTag: [UInt8]
   public init(_ data: [UInt8]) throws {
-    guard data.count >= 4 else { throw FLACError.truncated }
-    guard data.starts(with: [102, 76, 97, 67]) else { throw FLACError.invalid("FLAC marker") }
-    var r = BitReader(data, at: 4)
+    let start = try leadingTagLength(data)
+    guard data.count >= start + 4 else { throw FLACError.truncated }
+    guard data[start..<(start + 4)].elementsEqual("fLaC".utf8) else { throw FLACError.invalid("FLAC marker") }
+    leadingTag = Array(data.prefix(start))
+    var r = BitReader(data, at: start + 4)
     var result: [MetadataBlock] = []
     var last = false
     while !last {
@@ -275,7 +291,7 @@ public struct FLACMetadata: Sendable {
   /// Resize trailing padding to retain the original audio offset when possible.
   /// Call after editing the chain and before serializing it.
   public mutating func adjustPadding() throws {
-    var size = 42
+    var size = leadingTag.count + 42
     for block in blocks {
       let length: Int
       if case .padding(let count) = block {
@@ -310,7 +326,7 @@ public struct FLACMetadata: Sendable {
       if case .padding(let length) = block { return MetadataBlock.padding(min(length, 0xffffff)) }
       return block
     }
-    return try encodeHeader(info: streamInfo, blocks: writable)
+    return try leadingTag + encodeHeader(info: streamInfo, blocks: writable)
   }
   static func readHeader(_ file: FileHandle) throws -> Data {
     try readHeader { n in
@@ -327,7 +343,15 @@ public struct FLACMetadata: Sendable {
 
   static func readHeader(_ read: (Int) throws -> Data) throws -> Data {
     var header = try read(4)
-    guard header.elementsEqual("fLaC".utf8) else { throw FLACError.invalid("native FLAC marker") }
+    if header.starts(with: "ID3".utf8) {
+      header.append(try read(6))
+      let end = try leadingTagLength(header)
+      while header.count < end {
+        header.append(try read(min(65536, end - header.count)))
+      }
+      header.append(try read(4))
+    }
+    guard header.suffix(4).elementsEqual("fLaC".utf8) else { throw FLACError.invalid("native FLAC marker") }
     while true {
       let block = try read(4)
       header.append(block)

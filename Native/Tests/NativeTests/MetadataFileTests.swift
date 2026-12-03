@@ -13,6 +13,27 @@ final class MetadataFileTests: XCTestCase {
     XCTAssertEqual(info.max_blocksize, 576)
   }
 
+  func testID3PrefixedFileAtAllMetadataLevels() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let tag = Data([73, 68, 51, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0])
+    let original = tag + (try Data(contentsOf: ReleaseFixtures.file("metadata-plain.flac")))
+    try original.write(to: file)
+    var info = FLAC__StreamMetadata()
+    XCTAssertEqual(FLAC__metadata_get_streaminfo(file.path, &info), 1)
+    checkInfo(info.data.stream_info)
+    let iter = try XCTUnwrap(FLAC__metadata_simple_iterator_new())
+    defer { FLAC__metadata_simple_iterator_delete(iter) }
+    XCTAssertEqual(FLAC__metadata_simple_iterator_init(iter, file.path, 1, 0), 1)
+    XCTAssertEqual(FLAC__metadata_simple_iterator_get_block_offset(iter), Int64(tag.count + 4))
+    let chain = try XCTUnwrap(FLAC__metadata_chain_new())
+    defer { FLAC__metadata_chain_delete(chain) }
+    XCTAssertEqual(FLAC__metadata_chain_read(chain, file.path), 1)
+    XCTAssertEqual(FLAC__metadata_chain_check_if_tempfile_needed(chain, 1), 0)
+    XCTAssertEqual(FLAC__metadata_chain_write(chain, 1, 0), 1)
+    XCTAssertEqual(try Data(contentsOf: file), original)
+  }
+
   func testReleaseFileGetters() throws {
     for name in ["metadata-extra.flac", "metadata-extra.oga"] {
       let path = try ReleaseFixtures.file(name).path

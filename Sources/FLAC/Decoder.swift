@@ -52,6 +52,11 @@ public final class FLACDecoder {
       } else {
         probe += bytes
         guard probe.count >= 4 else { return }
+        if probe.starts(with: "ID3".utf8) {
+          guard probe.count >= 10 else { return }
+          metadataBlockOffset = try leadingTagLength(probe) + 4
+          guard probe.count >= metadataBlockOffset else { return }
+        }
         let initial = probe
         probe.removeAll()
         isOgg = initial.starts(with: Array("OggS".utf8))
@@ -59,7 +64,9 @@ public final class FLACDecoder {
           packets = OggFLACPackets(serial: serial, followLinks: followLinks)
           try feedOgg(initial)
         } else {
-          headerless = !initial.starts(with: [102, 76, 97, 67])
+          let marker = initial[(metadataBlockOffset - 4)..<metadataBlockOffset]
+          headerless = !marker.elementsEqual("fLaC".utf8)
+          if headerless && metadataBlockOffset > 4 { throw FLACError.invalid("FLAC marker after ID3v2") }
           seekingFirstFrame = headerless
           try feedNative(initial)
         }
