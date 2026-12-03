@@ -79,14 +79,13 @@ public func decoderDelete(_ p: DecoderPointer?) {
 @_cdecl("FLAC__stream_decoder_finish")
 public func decoderFinish(_ p: DecoderPointer) -> Int32 {
   let s = decoderState(p)
-  if let f = s.file {
-    if f != flacSwiftStandardInput() { fclose(f) }
-    s.file = nil
-  }
-  s.stream = nil
-  s.events.removeAll()
-  s.state = FLAC__STREAM_DECODER_UNINITIALIZED
-  return s.valid ? 1 : 0
+  guard s.state != FLAC__STREAM_DECODER_UNINITIALIZED else { return 1 }
+  let valid = s.valid
+  // Releasing the old state closes owned files and drops all client callbacks.
+  let old = Unmanaged<DecoderState>.fromOpaque(UnsafeRawPointer(p.pointee.private_))
+  p.pointee.private_ = OpaquePointer(Unmanaged.passRetained(DecoderState()).toOpaque())
+  old.release()
+  return valid ? 1 : 0
 }
 
 private func nextEvent(_ p: DecoderPointer) throws -> DecodeEvent? {

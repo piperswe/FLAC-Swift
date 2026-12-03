@@ -4,6 +4,9 @@ The release archive SHA-256 is `f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03
 
 The first column below follows the release's [test inventory](https://github.com/xiph/flac/blob/1.5.0/test/Makefile.am). The shell drivers run in disposable directories. The public C and C++ drivers retain their original test objects and link to the SwiftPM libraries. Their private bitreader, bitwriter, checksum and grabbag helper objects come from the release. The Swift tests exercise the port's own implementations.
 
+The native test fixtures preserve the files produced by the release drivers. `reference.flac`, `reference.oga` and `reference-chained.oga` come from `test_libFLAC/decoders.c:generate_file_` with 524,288 samples per link. `encoder-blocks.bin` contains the eight `metadata_sequence_` objects from `test_libFLAC/encoders.c` in order. `metadata-objects.bin` contains the seven `init_metadata_blocks_` objects from `test_libFLAC++/metadata_object.cpp` in type order. Both binary lists concatenate the complete blocks returned by upstream `FLAC__metadata_object_get_raw`. [Fixture hashes](native-fixtures.sha256)
+
+
 | Driver | Upstream cases exercised in Swift | Independent check |
 | --- | --- | --- |
 | libFLAC | `PrimitivesTests` covers CRC, bit coding and the MD5 accumulation vectors. `NativeTests/FormatTests` transcribes each rate, subset, comment name, sized value, NUL-terminated value and complete comment entry from `format.c`. `NativeTests/MetadataObjectTests` transcribes all seven metadata object families, including field replacement, template sorting, picture legality and ownership transfer. `CodecTests` and `StreamingTests` cover encode/decode, chunking, finalization, checksums and metadata. `CallbackTests` uses C function pointers from Swift to exercise sequential and seekable encoders and frame callbacks in both containers. | Original `test_libFLAC`, relinked with `libFLACC`. |

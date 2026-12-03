@@ -15,12 +15,13 @@ let package = Package(
     .target(
       name: "FLACXX", dependencies: ["CFLAC"],
       cxxSettings: [.headerSearchPath("."), .define("HAVE_STDINT_H", to: "1")]),
+    .target(name: "ReleaseFixtures", path: "Tests/ReleaseFixtures", resources: [.copy("Fixtures")]),
     .testTarget(
-      name: "NativeTests", dependencies: ["CFLAC", "Exports", .product(name: "FLAC", package: "Core")]),
+      name: "NativeTests", dependencies: ["CFLAC", "Exports", "ReleaseFixtures", .product(name: "FLAC", package: "Core")]),
     .target(name: "WrapperInspection", dependencies: ["FLACXX"], path: "Tests/WrapperInspection"),
     .testTarget(
-      name: "WrapperTests", dependencies: ["FLACXX", "Exports", "WrapperInspection"],
-      resources: [.copy("Fixtures")], swiftSettings: [.interoperabilityMode(.Cxx)]),
+      name: "WrapperTests", dependencies: ["FLACXX", "Exports", "WrapperInspection", "ReleaseFixtures"],
+      swiftSettings: [.interoperabilityMode(.Cxx)]),
   ],
   cxxLanguageStandard: .cxx17
 )

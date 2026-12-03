@@ -24,6 +24,7 @@ check() {
 if ! python3 "$scripts/cases.py" "$ref/flac-1.5.0" --level "$FLAC__TEST_LEVEL" --require-complete >"$FLAC_TEST_LOG_DIR/cases.tsv"; then
     failed+=("case-translations")
 fi
+check native-fixtures shasum -a 256 -c "$scripts/native-fixtures.sha256"
 check consumer swift run --package-path Examples --scratch-path "$(mktemp -d)/build" -c release roundtrip
 suffix=so
 if [[ $(uname -s) == Darwin ]]; then suffix=dylib; fi

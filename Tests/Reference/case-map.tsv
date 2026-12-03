@@ -77,3 +77,7 @@ src/test_libFLAC++/metadata_object.cpp	384-464	ported	WrapperMetadataTests/testS
 src/test_libFLAC++/metadata_object.cpp	617-625	ported	WrapperMetadataTests/testStreamInfoAndPadding
 src/test_libFLAC++/metadata_object.cpp	778-795	ported	WrapperMetadataTests/testApplicationCopy
 src/test_libFLAC++/metadata_object.cpp	1433-1542	ported	WrapperMetadataTests/testCueSheetTrackConstructorsAndFields
+src/test_libFLAC/encoders.c	168-495	ported	ReleaseEncoderTests/testReleaseEncoderLayers
+src/test_libFLAC/decoders.c	348-479	ported	ReleaseDecoderTests/testReleaseMetadataFilters
+src/test_libFLAC/decoders.c	493-1040	ported	ReleaseDecoderTests/testReleaseDecoderLayersAndSeeking
+src/test_libFLAC/decoders.c	1041-1430	ported	ReleaseDecoderTests/testReleaseMetadataFilters

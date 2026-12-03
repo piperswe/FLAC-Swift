@@ -1,0 +1,342 @@
+// Four public stream-decoder layers in FLAC 1.5.0 src/test_libFLAC/decoders.c.
+import CFLAC
+import FLAC
+import Foundation
+import ReleaseFixtures
+import XCTest
+
+#if canImport(Darwin)
+  import Darwin
+#else
+  import Glibc
+#endif
+
+private final class DecoderInput {
+  let data: [UInt8]
+  var position = 0
+  var blocks: [[UInt8]] = []
+  var samples = 0
+  var errors: [FLAC__StreamDecoderErrorStatus] = []
+  init(_ data: [UInt8]) { self.data = data }
+  static func get(_ io: UnsafeMutableRawPointer?) -> DecoderInput {
+    Unmanaged<DecoderInput>.fromOpaque(io!).takeUnretainedValue()
+  }
+}
+
+final class ReleaseDecoderTests: XCTestCase {
+  private typealias Decoder = UnsafeMutablePointer<FLAC__StreamDecoder>
+  private enum Layer: CaseIterable { case stream, seekable, file, filename }
+  private let linkSamples = 512 * 1024
+  private let fixtures = ["reference.flac", "reference.oga", "reference-chained.oga"]
+
+  private func start(
+    _ decoder: Decoder, file: URL, layer: Layer, input: DecoderInput, chained: Bool
+  ) throws {
+    let ogg = file.pathExtension == "oga"
+    if chained { XCTAssertEqual(FLAC__stream_decoder_set_decode_chained_stream(decoder, 1), 1) }
+    let context = Unmanaged.passUnretained(input).toOpaque()
+    let read: FLAC__StreamDecoderReadCallback = { _, buffer, count, io in
+      let input = DecoderInput.get(io)
+      guard let count, let buffer else { return FLAC__STREAM_DECODER_READ_STATUS_ABORT }
+      let n = min(count.pointee, input.data.count - input.position)
+      count.pointee = n
+      guard n > 0 else { return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM }
+      input.data.withUnsafeBufferPointer {
+        buffer.update(from: $0.baseAddress! + input.position, count: n)
+      }
+      input.position += n
+      return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE
+    }
+    let seek: FLAC__StreamDecoderSeekCallback = { _, offset, io in
+      let input = DecoderInput.get(io)
+      guard offset <= UInt64(input.data.count) else {
+        return FLAC__STREAM_DECODER_SEEK_STATUS_ERROR
+      }
+      input.position = Int(offset)
+      return FLAC__STREAM_DECODER_SEEK_STATUS_OK
+    }
+    let tell: FLAC__StreamDecoderTellCallback = { _, out, io in
+      out?.pointee = UInt64(DecoderInput.get(io).position)
+      return FLAC__STREAM_DECODER_TELL_STATUS_OK
+    }
+    let length: FLAC__StreamDecoderLengthCallback = { _, out, io in
+      out?.pointee = UInt64(DecoderInput.get(io).data.count)
+      return FLAC__STREAM_DECODER_LENGTH_STATUS_OK
+    }
+    let eof: FLAC__StreamDecoderEofCallback = { _, io in
+      let input = DecoderInput.get(io)
+      return input.position == input.data.count ? 1 : 0
+    }
+    let write: FLAC__StreamDecoderWriteCallback = { _, frame, planes, io in
+      guard let frame, planes?[0] != nil else { return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT }
+      DecoderInput.get(io).samples += Int(frame.pointee.header.blocksize)
+      return FLAC__STREAM_DECODER_WRITE_STATUS_CONTINUE
+    }
+    let meta: FLAC__StreamDecoderMetadataCallback = { _, block, io in
+      guard let block, let bytes = FLAC__metadata_object_get_raw(block) else {
+        return XCTFail("missing metadata")
+      }
+      defer { free(bytes) }
+      DecoderInput.get(io).blocks.append(
+        Array(UnsafeBufferPointer(start: bytes, count: Int(block.pointee.length) + 4)))
+    }
+    let error: FLAC__StreamDecoderErrorCallback = { _, status, io in
+      DecoderInput.get(io).errors.append(status)
+    }
+    let status: FLAC__StreamDecoderInitStatus
+    switch layer {
+    case .stream, .seekable:
+      let canSeek = layer == .seekable
+      status =
+        ogg
+        ? FLAC__stream_decoder_init_ogg_stream(
+          decoder, read, canSeek ? seek : nil, canSeek ? tell : nil,
+          canSeek ? length : nil, canSeek ? eof : nil, write, meta, error, context)
+        : FLAC__stream_decoder_init_stream(
+          decoder, read, canSeek ? seek : nil, canSeek ? tell : nil,
+          canSeek ? length : nil, canSeek ? eof : nil, write, meta, error, context)
+    case .file:
+      let handle = try XCTUnwrap(fopen(file.path, "rb"))
+      status =
+        ogg
+        ? FLAC__stream_decoder_init_ogg_FILE(decoder, handle, write, meta, error, context)
+        : FLAC__stream_decoder_init_FILE(decoder, handle, write, meta, error, context)
+    case .filename:
+      status =
+        ogg
+        ? FLAC__stream_decoder_init_ogg_file(decoder, file.path, write, meta, error, context)
+        : FLAC__stream_decoder_init_file(decoder, file.path, write, meta, error, context)
+    }
+    XCTAssertEqual(status, FLAC__STREAM_DECODER_INIT_STATUS_OK)
+  }
+
+  func testReleaseDecoderLayersAndSeeking() throws {
+    for name in fixtures {
+      let file = try ReleaseFixtures.file(name)
+      let ogg = file.pathExtension == "oga"
+      let chained = name.contains("chained")
+      let data = Array(try Data(contentsOf: file))
+      for layer in Layer.allCases {
+        let input = DecoderInput(data)
+        let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+        defer { FLAC__stream_decoder_delete(decoder) }
+        let canSeek: Int32 = layer == .stream ? 0 : 1
+        try start(decoder, file: file, layer: layer, input: input, chained: chained)
+        XCTAssertEqual(FLAC__stream_decoder_get_link_lengths(decoder, nil), chained ? -2 : -1)
+        XCTAssertEqual(
+          FLAC__stream_decoder_find_total_samples(decoder),
+          canSeek != 0 ? UInt64(linkSamples * (chained ? 2 : 1)) : 0)
+        if chained {
+          XCTAssertEqual(FLAC__stream_decoder_get_link_lengths(decoder, nil), canSeek != 0 ? 2 : -2)
+        }
+        XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
+        let invalid: FLAC__StreamDecoderInitStatus
+        switch layer {
+        case .stream, .seekable:
+          invalid =
+            ogg
+            ? FLAC__stream_decoder_init_ogg_stream(
+              decoder, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+            : FLAC__stream_decoder_init_stream(decoder, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+        case .file:
+          let handle = try XCTUnwrap(fopen(file.path, "rb"))
+          invalid =
+            ogg
+            ? FLAC__stream_decoder_init_ogg_FILE(decoder, handle, nil, nil, nil, nil)
+            : FLAC__stream_decoder_init_FILE(decoder, handle, nil, nil, nil, nil)
+          fclose(handle)
+        case .filename:
+          invalid =
+            ogg
+            ? FLAC__stream_decoder_init_ogg_file(decoder, file.path, nil, nil, nil, nil)
+            : FLAC__stream_decoder_init_file(decoder, file.path, nil, nil, nil, nil)
+        }
+        XCTAssertEqual(invalid, FLAC__STREAM_DECODER_INIT_STATUS_INVALID_CALLBACKS)
+        if ogg {
+          XCTAssertEqual(
+            FLAC__stream_decoder_set_ogg_serial_number(decoder, chained ? 12346 : 12345), 1)
+        }
+        XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, 1), 1)
+        input.position = 0
+        try start(decoder, file: file, layer: layer, input: input, chained: chained)
+        func reset() {
+          XCTAssertEqual(FLAC__stream_decoder_reset(decoder), 1)
+          if layer == .stream { input.position = 0 }
+          input.blocks.removeAll()
+        }
+        func skipLinks() {
+          XCTAssertEqual(FLAC__stream_decoder_skip_single_link(decoder), 1)
+          XCTAssertEqual(FLAC__stream_decoder_skip_single_link(decoder), 1)
+          XCTAssertEqual(input.blocks.count, 0)
+          XCTAssertEqual(
+            FLAC__stream_decoder_get_state(decoder), FLAC__STREAM_DECODER_END_OF_STREAM)
+        }
+        if chained {
+          XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_metadata(decoder), 1)
+          XCTAssertEqual(input.blocks.count, 1)
+          input.blocks.removeAll()
+          skipLinks()
+          var lengths: UnsafeMutablePointer<UInt64>?
+          XCTAssertEqual(FLAC__stream_decoder_get_link_lengths(decoder, &lengths), 2)
+          XCTAssertEqual(
+            Array(UnsafeBufferPointer(start: try XCTUnwrap(lengths), count: 2)),
+            [UInt64(linkSamples), UInt64(linkSamples)])
+          free(lengths)
+          reset()
+          XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_link(decoder), 1)
+          XCTAssertEqual(input.blocks.count, 1)
+          XCTAssertEqual(FLAC__stream_decoder_get_state(decoder), FLAC__STREAM_DECODER_END_OF_LINK)
+          XCTAssertEqual(FLAC__stream_decoder_finish_link(decoder), 1)
+          input.blocks.removeAll()
+        }
+        XCTAssertEqual(FLAC__stream_decoder_get_md5_checking(decoder), 1)
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_metadata(decoder), 1)
+        XCTAssertEqual(input.blocks.count, 1)
+        input.samples = 0
+        XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 1)
+        XCTAssertGreaterThan(input.samples, 0)
+        XCTAssertEqual(FLAC__stream_decoder_skip_single_frame(decoder), 1)
+        if layer == .stream || layer == .seekable {
+          XCTAssertEqual(FLAC__stream_decoder_flush(decoder), 1)
+          XCTAssertEqual(FLAC__stream_decoder_process_single(decoder), 1)
+        }
+        input.blocks.removeAll()
+        XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), canSeek)
+        if chained {
+          XCTAssertEqual(input.blocks.count, Int(canSeek))
+          input.blocks.removeAll()
+          XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, UInt64(linkSamples)), canSeek)
+          XCTAssertEqual(input.blocks.count, Int(canSeek))
+        }
+        input.samples = 0
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+        XCTAssertGreaterThan(input.samples, 0)
+        XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), canSeek)
+        XCTAssertEqual(FLAC__stream_decoder_get_channels(decoder), 1)
+        XCTAssertEqual(FLAC__stream_decoder_get_bits_per_sample(decoder), 8)
+        XCTAssertEqual(FLAC__stream_decoder_get_sample_rate(decoder), 44100)
+        XCTAssertGreaterThan(FLAC__stream_decoder_get_blocksize(decoder), 0)
+        XCTAssertEqual(
+          FLAC__stream_decoder_get_channel_assignment(decoder), FLAC__CHANNEL_ASSIGNMENT_INDEPENDENT
+        )
+        reset()
+        if chained {
+          skipLinks()
+          reset()
+          XCTAssertEqual(FLAC__stream_decoder_skip_single_link(decoder), 1)
+        }
+        input.samples = 0
+        XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+        XCTAssertGreaterThan(input.samples, 0)
+        XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
+        XCTAssertEqual(FLAC__stream_decoder_get_md5_checking(decoder), 0)
+        XCTAssertEqual(FLAC__stream_decoder_get_decode_chained_stream(decoder), 0)
+        XCTAssertNil(FLAC__stream_decoder_get_client_data(decoder))
+      }
+    }
+  }
+
+  private enum Rule {
+    case all(Bool)
+    case type(FLAC__MetadataType, Bool)
+    case application(String, Bool)
+    func apply(_ decoder: UnsafeMutablePointer<FLAC__StreamDecoder>) -> Int32 {
+      switch self {
+      case .all(let respond):
+        return respond
+          ? FLAC__stream_decoder_set_metadata_respond_all(decoder)
+          : FLAC__stream_decoder_set_metadata_ignore_all(decoder)
+      case .type(let type, let respond):
+        return respond
+          ? FLAC__stream_decoder_set_metadata_respond(decoder, type)
+          : FLAC__stream_decoder_set_metadata_ignore(decoder, type)
+      case .application(let id, let respond):
+        let bytes = Array(id.utf8)
+        return respond
+          ? FLAC__stream_decoder_set_metadata_respond_application(decoder, bytes)
+          : FLAC__stream_decoder_set_metadata_ignore_application(decoder, bytes)
+      }
+    }
+  }
+
+  func testReleaseMetadataFilters() throws {
+    let app = FLAC__METADATA_TYPE_APPLICATION
+    let comment = FLAC__METADATA_TYPE_VORBIS_COMMENT
+    typealias Case = (rules: [Rule], wanted: Set<String>)
+    let all: Set<String> = ["S", "P", "T", "This", "Here", "V", "C", "I", "U"]
+    let cases: [Case] = [
+      ([.all(true)], all), ([.all(false)], []),
+      ([.all(true), .type(comment, false)], all.subtracting(["V"])),
+      ([.all(true), .type(app, false)], all.subtracting(["This", "Here"])),
+      ([.all(true), .application("This", false)], all.subtracting(["This"])),
+      (
+        [.all(true), .application("This", false), .application("Here", false)],
+        all.subtracting(["This", "Here"])
+      ),
+      ([.all(false), .type(comment, true)], ["V"]),
+      ([.all(false), .type(app, true)], ["This", "Here"]),
+      ([.all(false), .application("This", true)], ["This"]),
+      ([.all(false), .application("This", true), .application("Here", true)], ["This", "Here"]),
+      ([.all(true), .type(app, false), .application("This", true)], all.subtracting(["Here"])),
+      ([.all(false), .type(app, true), .application("This", false)], ["Here"]),
+    ]
+    func serialized(_ header: FLACMetadata, _ wanted: Set<String>) throws -> [[UInt8]] {
+      let blocks: [MetadataBlock] = [.streamInfo(header.streamInfo)] + header.blocks
+      return try blocks.enumerated().compactMap { index, block in
+        let bytes = try block.serialized(last: index == blocks.count - 1)
+        let label: String
+        switch block.type {
+        case 0: label = "S"
+        case 1: label = "P"
+        case 2: label = String(decoding: bytes[4..<8], as: UTF8.self)
+        case 3: label = "T"
+        case 4: label = "V"
+        case 5: label = "C"
+        case 6: label = "I"
+        default: label = "U"
+        }
+        return wanted.contains(label) ? bytes : nil
+      }
+    }
+    let extended = Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? 0
+    for name in fixtures {
+      let file = try ReleaseFixtures.file(name)
+      let chained = name.contains("chained")
+      let data = Array(try Data(contentsOf: file))
+      let first = try FLACMetadata(file: file)
+      let main = try chained ? FLACMetadata(file: ReleaseFixtures.file("reference.oga")) : first
+      for layer in Layer.allCases {
+        let decoder = try XCTUnwrap(FLAC__stream_decoder_new())
+        defer { FLAC__stream_decoder_delete(decoder) }
+        for (i, test) in cases.enumerated() {
+          // Run every filter in fast mode and the full layer/format matrix at level 2.
+          if extended < 2 && i % 4 != Layer.allCases.firstIndex(of: layer) { continue }
+          let input = DecoderInput(data)
+          for rule in test.rules { XCTAssertEqual(rule.apply(decoder), 1) }
+          XCTAssertEqual(FLAC__stream_decoder_set_md5_checking(decoder, 1), 1)
+          try start(decoder, file: file, layer: layer, input: input, chained: chained)
+          let expected = try serialized(main, test.wanted)
+          if chained {
+            XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_link(decoder), 1)
+            XCTAssertEqual(input.blocks, try serialized(first, test.wanted))
+            XCTAssertEqual(FLAC__stream_decoder_finish_link(decoder), 1)
+            input.blocks.removeAll()
+          }
+          XCTAssertEqual(FLAC__stream_decoder_process_until_end_of_stream(decoder), 1)
+          XCTAssertEqual(input.blocks, expected, name + " filter " + String(i))
+          XCTAssertEqual(input.samples, linkSamples * (chained ? 2 : 1))
+          if chained && layer != .stream {
+            input.blocks.removeAll()
+            XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, 0), 1)
+            XCTAssertEqual(input.blocks, try serialized(first, test.wanted))
+            input.blocks.removeAll()
+            XCTAssertEqual(FLAC__stream_decoder_seek_absolute(decoder, UInt64(linkSamples)), 1)
+            XCTAssertEqual(input.blocks, expected)
+          }
+          XCTAssertEqual(input.errors, [])
+          XCTAssertEqual(FLAC__stream_decoder_finish(decoder), 1)
+        }
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@
 import CFLAC
 import FLACXX
 import Foundation
+import ReleaseFixtures
 import WrapperInspection
 import XCTest
 
@@ -48,17 +49,9 @@ private func exercise<T>(
 
 final class WrapperOwnershipTests: XCTestCase {
   func testReleaseConstructorsAssignmentsAndClones() throws {
-    let url = try XCTUnwrap(
-      Bundle.module.url(
-        forResource: "metadata-objects", withExtension: "bin", subdirectory: "Fixtures"))
-    let bytes = Array(try Data(contentsOf: url))
-    var offset = 0
-    for kind in 0...6 {
-      XCTAssertEqual(Int(bytes[offset] & 127), kind)
-      let length =
-        Int(bytes[offset + 1]) << 16 | Int(bytes[offset + 2]) << 8 | Int(bytes[offset + 3])
-      var serialized = Array(bytes[offset..<offset + 4 + length])
-      offset += serialized.count
+    for (kind, bytes) in try ReleaseFixtures.blocks("metadata-objects.bin").enumerated() {
+      XCTAssertEqual(Int(bytes[0] & 127), kind)
+      var serialized = bytes
       let raw = try XCTUnwrap(FLAC__metadata_object_set_raw(&serialized, UInt32(serialized.count)))
       defer { FLAC__metadata_object_delete(raw) }
       switch kind {
@@ -128,6 +121,5 @@ final class WrapperOwnershipTests: XCTestCase {
       default: XCTFail("Unexpected metadata type")
       }
     }
-    XCTAssertEqual(offset, bytes.count)
   }
 }
