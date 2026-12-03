@@ -131,7 +131,7 @@ enum CRC {
   static func header<S: Sequence>(_ bytes: S) -> UInt8 where S.Element == UInt8 {
     bytes.reduce(0) { eight[Int($0 ^ $1)] }
   }
-  static func frame<S: Sequence>(_ bytes: S) -> UInt16 where S.Element == UInt8 {
-    bytes.reduce(0) { $0 << 8 ^ sixteen[Int($0 >> 8) ^ Int($1)] }
+  static func frame<S: Sequence>(_ bytes: S, initial: UInt16 = 0) -> UInt16 where S.Element == UInt8 {
+    bytes.reduce(initial) { $0 << 8 ^ sixteen[Int($0 >> 8) ^ Int($1)] }
   }
 }

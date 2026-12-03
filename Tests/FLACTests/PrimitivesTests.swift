@@ -28,30 +28,87 @@ final class PrimitivesTests: XCTestCase {
     }
   }
   func testCodedFrameAndSampleNumbers() throws {
-    for n: UInt64 in [
-      0, 127, 128, 2047, 2048, 65535, 65536, 0x1fffff, 0x200000, 0x3ffffff, 0x4000000, 0x7fff_ffff,
-      0x8000_0000, 0xf_ffff_ffff,
-    ] {
-      var w = BitWriter()
-      w.codedNumber(n)
-      var r = BitReader(w.bytes)
-      XCTAssertEqual(try r.codedNumber(), n)
-      XCTAssertEqual(r.remaining, 0)
+    let cases: [(UInt64, [UInt8])] = [
+      (0, [0]), (0x7f, [0x7f]), (0x80, [0xc2, 0x80]), (0x7ff, [0xdf, 0xbf]),
+      (0x800, [0xe0, 0xa0, 0x80]), (0xffff, [0xef, 0xbf, 0xbf]),
+      (0x10000, [0xf0, 0x90, 0x80, 0x80]), (0x1fffff, [0xf7, 0xbf, 0xbf, 0xbf]),
+      (0x200000, [0xf8, 0x88, 0x80, 0x80, 0x80]), (0x3ffffff, [0xfb, 0xbf, 0xbf, 0xbf, 0xbf]),
+      (0x4000000, [0xfc, 0x84, 0x80, 0x80, 0x80, 0x80]),
+      (0x7fffffff, [0xfd, 0xbf, 0xbf, 0xbf, 0xbf, 0xbf]),
+      (0x80000000, [0xfe, 0x82, 0x80, 0x80, 0x80, 0x80, 0x80]),
+      (0xfffffffff, [0xfe, 0xbf, 0xbf, 0xbf, 0xbf, 0xbf, 0xbf]),
+    ]
+    for (number, expected) in cases {
+      var writer = BitWriter()
+      writer.codedNumber(number)
+      XCTAssertEqual(writer.bytes, expected)
+      var reader = BitReader(expected)
+      XCTAssertEqual(try reader.codedNumber(), number)
+      XCTAssertEqual(reader.remaining, 0)
     }
   }
-  func testCRCPolynomials() {
-    func update8(_ crc: UInt8, _ byte: UInt8) -> UInt8 {
-      var v = crc ^ byte
-      for _ in 0..<8 { v = v << 1 ^ (v & 128 != 0 ? 7 : 0) }
-      return v
+
+  func testRawWritesAndBufferGrowth() {
+    var writer = BitWriter()
+    let fields: [(UInt64, Int)] = [
+      (1, 1), (1, 2), (10, 5), (0xf0, 8), (0x2aa, 10), (15, 4), (0xaaaaaaaa, 32),
+      (0, 4), (3, 2), (0, 8), (0xaaaaaaaadeadbeef, 64), (0xace, 12),
+    ]
+    for (value, width) in fields { writer.put(value, width) }
+    let pattern: [UInt8] = [
+      0xaa, 0xf0, 0xaa, 0xbe, 0xaa, 0xaa, 0xaa, 0xa8, 0x30, 0x0a,
+      0xaa, 0xaa, 0xaa, 0xad, 0xea, 0xdb, 0xee, 0xfa, 0xce,
+    ]
+    XCTAssertEqual(writer.bytes, pattern)
+    writer.put(0x3d, 6)
+    writer.align()
+    XCTAssertEqual(writer.bytes, pattern + [0xf4])
+
+    writer = BitWriter()
+    writer.put(5, 4)
+    let words = 8192
+    for _ in 0..<words { writer.put(UInt32(0xaaaaaaaa), 32) }
+    writer.align()
+    XCTAssertEqual(writer.bytes, [0x5a] + Array(repeating: 0xaa, count: 4 * words - 1) + [0xa0])
+  }
+
+  func testReadCRCReset() throws {
+    let input = (0..<32).map { UInt8($0 * 8 + 7) }
+    XCTAssertEqual(CRC.frame(input.prefix(0), initial: 0xffff), 0xffff)
+    XCTAssertEqual(CRC.frame(input.prefix(0)), 0)
+    for (skip, fields, expected): (Int, [Int], UInt16) in [
+      (16, [32], 0x7f6b), (8, [1, 2, 5, 8], 0x2272), (8, [1, 2, 5, 8, 32], 0x42bf),
+    ] {
+      var reader = BitReader(input)
+      _ = try reader.read(skip)
+      let start = reader.offset
+      for width in fields { _ = try reader.read(width) }
+      XCTAssertEqual(CRC.frame(input[start..<reader.offset]), expected)
     }
-    func update16(_ crc: UInt16, _ byte: UInt8) -> UInt16 {
-      var v = crc ^ UInt16(byte) << 8
-      for _ in 0..<8 { v = v << 1 ^ (v & 0x8000 != 0 ? 0x8005 : 0) }
-      return v
-    }
+  }
+
+  private func update8(_ crc: UInt8, _ byte: UInt8) -> UInt8 {
+    var v = crc ^ byte
+    for _ in 0..<8 { v = v << 1 ^ (v & 128 != 0 ? 7 : 0) }
+    return v
+  }
+
+  private func update16(_ crc: UInt16, _ byte: UInt8) -> UInt16 {
+    var v = crc ^ UInt16(byte) << 8
+    for _ in 0..<8 { v = v << 1 ^ (v & 0x8000 != 0 ? 0x8005 : 0) }
+    return v
+  }
+
+  private func crcInput() -> [UInt8] {
     var data: [UInt8] = [0]
     for i in 1..<32768 { data.append(update8(data.last!, UInt8(truncatingIfNeeded: i))) }
+    return data
+  }
+
+  func testCRCPolynomials() {
+    let data = crcInput()
+    let allPrefixes = (Int(ProcessInfo.processInfo.environment["FLAC_SWIFT_TEST_LEVEL"] ?? "") ?? 0) >= 2
+    var incremental: UInt16 = 0
     var c8: UInt8 = 0
     var c16: UInt16 = 0
     XCTAssertEqual(CRC.header([UInt8]()), 0)
@@ -59,12 +116,43 @@ final class PrimitivesTests: XCTestCase {
     for (i, b) in data.enumerated() {
       c8 = update8(c8, b)
       c16 = update16(c16, b)
-      if i < 256 || i.nonzeroBitCount == 1 || i % 4096 == 4095 {
+      incremental = CRC.frame(data[i...i], initial: incremental)
+      XCTAssertEqual(incremental, c16)
+      if allPrefixes || i < 256 || i.nonzeroBitCount == 1 || i % 4096 == 4095 {
         XCTAssertEqual(CRC.header(data.prefix(i + 1)), c8)
         XCTAssertEqual(CRC.frame(data.prefix(i + 1)), c16)
       }
     }
   }
+  func testWordCRCUpdates() {
+    let data = crcInput()
+    for wordSize in [4, 8] {
+      // The release suite casts the fixture to native words and feeds each
+      // word most-significant byte first.
+      var bytes: [UInt8] = []
+      for offset in stride(from: 0, to: data.count, by: wordSize) {
+        let word = data[offset..<offset + wordSize]
+        #if _endian(little)
+          bytes.append(contentsOf: word.reversed())
+        #else
+          bytes.append(contentsOf: word)
+        #endif
+      }
+      for words in 1...16 {
+        let width = wordSize * words
+        var crc: UInt16 = 0
+        var expected: UInt16 = 0
+        for start in stride(from: 0, through: bytes.count - width, by: width) {
+          let chunk = bytes[start..<start + width]
+          crc = CRC.frame(chunk, initial: crc)
+          expected = chunk.reduce(expected, update16)
+          XCTAssertEqual(crc, expected)
+        }
+        XCTAssertEqual(CRC.frame(bytes.prefix(0), initial: crc), expected)
+      }
+    }
+  }
+
   func testMD5Accumulate() {
     var seed: UInt32 = 0x1234_5679
     let signal = (0..<8).map { _ in

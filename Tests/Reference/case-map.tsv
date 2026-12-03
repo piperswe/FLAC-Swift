@@ -47,7 +47,13 @@ src/test_libFLAC++/metadata_object.cpp	1301-1408	ported	WrapperMetadataTests/tes
 src/test_libFLAC++/metadata_object.cpp	1679-1790	ported	WrapperMetadataTests/testCueSheetTrackAndIndexEditing
 src/test_libFLAC++/metadata_object.cpp	1951-2051	ported	WrapperMetadataTests/testPictureFieldsAndData
 src/test_libFLAC/md5.c	193-211	ported	PrimitivesTests/testMD5Accumulate
-src/test_libFLAC/crc.c	105-157	related	PrimitivesTests/testCRCPolynomials
+src/test_libFLAC/crc.c	105-178	ported	PrimitivesTests/testCRCPolynomials
 test/test_flac.sh	778-805	ported	FileCommandTests/testSeekExtremes
 test/test_flac.sh	1327-1352	ported	FileCommandTests/testTotalSampleCountBoundaries
 src/test_libFLAC/metadata_manip.c	931-1455	ported	MetadataIteratorTests/testReleaseLevelOneEdits
+src/test_libFLAC/crc.c	198-270	ported	PrimitivesTests/testWordCRCUpdates
+src/test_libFLAC/bitreader.c	214-256	ported	PrimitivesTests/testUnalignedFields
+src/test_libFLAC/bitreader.c	257-332	ported	PrimitivesTests/testReadCRCReset
+src/test_libFLAC/bitwriter.c	200-279	ported	PrimitivesTests/testRawWritesAndBufferGrowth
+src/test_libFLAC/bitwriter.c	280-651	ported	PrimitivesTests/testCodedFrameAndSampleNumbers
+src/test_libFLAC/bitwriter.c	652-677	ported	PrimitivesTests/testRawWritesAndBufferGrowth
